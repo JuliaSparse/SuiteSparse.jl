@@ -1,21 +1,40 @@
 # SuiteSparse
 
-| **Documentation**                                                 | **Build Status**                                                                                |
-|:-----------------------------------------------------------------:|:-----------------------------------------------------------------------------------------------:|
-|  [![][docs-img]][docs-url] | [![][ci-img]][ci-url] [![][codecov-img]][codecov-url] |
+| **Build Status** |
+|:----------------:|
+| [![][ci-img]][ci-url] [![][codecov-img]][codecov-url] |
 
-[docs-img]: https://img.shields.io/badge/docs-blue.svg
-[docs-url]: https://suitesparse.juliasparse.org/dev/
+[ci-img]: https://github.com/JuliaSparse/SuiteSparse.jl/actions/workflows/ci.yml/badge.svg?branch=master
+[ci-url]: https://github.com/JuliaSparse/SuiteSparse.jl/actions/workflows/ci.yml
 
-[docs-v1-img]: https://img.shields.io/badge/docs-v1-blue.svg
-[docs-v1-url]: https://suitesparse.juliasparse.org/v1/
+[codecov-img]: https://codecov.io/gh/JuliaSparse/SuiteSparse.jl/branch/master/graph/badge.svg
+[codecov-url]: https://codecov.io/gh/JuliaSparse/SuiteSparse.jl
 
-[ci-img]: https://github.com/JuliaLang/SuiteSparse.jl/workflows/Run%20tests/badge.svg?branch=master
-[ci-url]: https://github.com/JuliaLang/SuiteSparse.jl/actions?query=workflow%3A%22Run+tests%22
+SuiteSparse.jl wraps the GPL solvers of [SuiteSparse](https://github.com/DrTimothyAldenDavis/SuiteSparse)
+for Julia's sparse matrices. They give the sparse `lu`, `cholesky`, `ldlt`, `qr` and `lq`
+of SparseArrays, and the `\` and `factorize` built on them:
 
-[codecov-img]: https://codecov.io/gh/JuliaLang/SuiteSparse.jl/branch/master/graph/badge.svg
-[codecov-url]: https://codecov.io/gh/JuliaLang/SuiteSparse.jl
+- `SuiteSparse.CHOLMOD`: supernodal Cholesky and LDLᵀ factorizations, refactorization and
+  low-rank updates, and the `CHOLMOD.Sparse`, `CHOLMOD.Dense` and `CHOLMOD.Factor` types.
+- `SuiteSparse.SPQR`: the sparse QR factorization (`QRSparse`), and the least-squares and
+  minimum-norm solves built on it.
+- `SuiteSparse.UMFPACK`: the multifrontal LU factorization (`UmfpackLU`).
+- `SuiteSparse.LibSuiteSparse`: the generated low-level bindings.
 
-SuiteSparse.jl provides Julia wrappers for the [SuiteSparse](https://github.com/DrTimothyAldenDavis/SuiteSparse) library, and provides Julia's sparse linear algebra capabilities - specifically the solvers. This package has been merged into [SparseArrays.jl](https://github.com/JuliaSparse/SparseArrays.jl), and further development continues there.
+```julia
+using SparseArrays, LinearAlgebra, SuiteSparse
+A = sparse([4.0 1 0; 1 3 1; 0 1 5])
+lu(A)        # UMFPACK.UmfpackLU
+cholesky(A)  # CHOLMOD.Factor
+qr(A)        # SPQR.QRSparse
+```
 
-If you use this package in an academic work please cite [Julia](https://github.com/JuliaLang/julia/blob/master/CITATION.bib), [SuiteSparse, as well as the individual components you used](https://github.com/DrTimothyAldenDavis/SuiteSparse/blob/master/CITATION.bib).
+These solvers are moving here from SparseArrays. While the SparseArrays of a Julia version
+still ships them, this package reexports SparseArrays' modules, so loading it changes
+nothing.
+
+The solvers are built only when Julia is built with GPL libraries (`Base.USE_GPL_LIBS`).
+
+If you use this package in academic work please cite
+[Julia](https://github.com/JuliaLang/julia/blob/master/CITATION.bib) and
+[SuiteSparse, as well as the individual components you used](https://github.com/DrTimothyAldenDavis/SuiteSparse/blob/master/CITATION.bib).
