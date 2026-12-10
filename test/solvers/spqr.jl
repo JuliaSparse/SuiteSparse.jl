@@ -3,13 +3,12 @@
 module SPQRTests
 using Test
 
-using SuiteSparse
 using SuiteSparse.SPQR
 using SuiteSparse.CHOLMOD
-using SuiteSparse.SPQR: qr, lq
-using LinearAlgebra: LinearAlgebra, I, istril, istriu, norm, rank, rmul!, lmul!, ldiv!, mul!, factorize, Adjoint, Transpose, ColumnNorm, RowMaximum, NoPivot
+using LinearAlgebra: I, istril, istriu, lq, norm, qr, rank, rmul!, lmul!, ldiv!, mul!, factorize, Adjoint, Transpose, ColumnNorm, RowMaximum, NoPivot
 using SparseArrays: SparseArrays, sparse, spzeros, SparseMatrixCSC, nnz, nonzeros
-include("testhelpers.jl")
+using SuiteSparse
+include("../testhelpers.jl")
 
 
 const m, n = 100, 10
@@ -373,7 +372,7 @@ end
     Q = q.Q
     sQ = sparse(Q)
     @test mismatch(sQ, Matrix(Q)) === nothing
-    Dq = LinearAlgebra.qr(Matrix(A))
+    Dq = qr(Matrix(A))
     @static if COMPREHENSIVE
     perm = inv(Matrix(I, size(A)...)[q.prow, :])
     f = sum(q.R; dims=2) ./ sum(Dq.R; dims=2)
@@ -430,6 +429,19 @@ end
         @test all(==(7.0), X)
         # A' is overdetermined when A is wide, which needs a factorization of A'
         @test_throws DimensionMismatch qr(fixture(Float64, n, m))' \ zeros(m)
+    end
+
+    @testset "a right-hand side that is not strided, and B / F" begin
+        A = fullrank(Float64, m, n)
+        F = qr(A)
+        M = reshape(collect(1.0:2m), 2, m)
+        @test ldiv!(zeros(n, 2), F, M'; workspace = SPQR.SpqrWS(F)) == F \ M'
+        @static COMPREHENSIVE && @test ldiv!(zeros(n, 2), F, M') == F \ M'
+        S = qr(fullrank(Float64, n, n))
+        N = reshape(collect(1.0:2n), 2, n)
+        @test ldiv!(S, copy(N)') == S \ N'
+        @test N / F ≈ N / Array(A)
+        @static COMPREHENSIVE && @test M / F' ≈ M / Array(A)'
     end
 
     @testset "aliased X and B" begin
@@ -518,13 +530,13 @@ end
     for i in (ColumnNorm, (@static COMPREHENSIVE ? (RowMaximum, NoPivot) : ())...)
         @test_throws ErrorException qr(A, i())
     end
-    @static if COMPREHENSIVE && SPARSE_QR_IS_SPQR
+    @static if COMPREHENSIVE
     # a view is copied to a SparseMatrixCSC and factorized by SPQR
     b = collect(1.0:10)
-    F = LinearAlgebra.qr(view(A, :, 1:5))
+    F = qr(view(A, :, 1:5))
     @test F isa SPQR.QRSparse{Float64, Int}
     @test F \ b ≈ Matrix(A)[:, 1:5] \ b
-    @test_throws "Pivoting" LinearAlgebra.qr(view(A, :, 1:5), ColumnNorm())
+    @test_throws "Pivoting" qr(view(A, :, 1:5), ColumnNorm())
     end
 end
 

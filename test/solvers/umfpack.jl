@@ -6,13 +6,11 @@ using Test
 using SparseArrays
 using Serialization
 using LinearAlgebra:
-    LinearAlgebra, I, det, diag, issuccess, ldiv!, lu!, Transpose, SingularException, Diagonal, logabsdet, Symmetric, Hermitian
+    LinearAlgebra, I, det, diag, issuccess, ldiv!, lu, lu!, Transpose, SingularException, Diagonal, logabsdet, Symmetric, Hermitian
 using SparseArrays: nnz, sparse, SparseMatrixCSC
-using SuiteSparse
 using SuiteSparse: UMFPACK, increment!
-# UMFPACK's own `lu`; `lu` of a sparse matrix in SparseArrays is its supernodal LU
-using SuiteSparse.UMFPACK: lu
-include("testhelpers.jl")
+using SuiteSparse
+include("../testhelpers.jl")
 
 function umfpack_report(l::UMFPACK.UmfpackLU)
     UMFPACK.umfpack_report_numeric(l, 0)
@@ -83,7 +81,7 @@ end
                 similar(b),
                 Af, b,
                 UMFPACK.UMFPACK_A)
-            @test Af \ b == x
+            @test (@static COMPREHENSIVE ? A : Af) \ b == x
             bn = convert(Matrix{Tv}, bn0)
             xn = similar(bn)
             for i in 1:20
@@ -92,7 +90,7 @@ end
                     Af, bn[:, i],
                     UMFPACK.UMFPACK_A)
             end
-            @test Af \ bn == xn
+            @test (@static COMPREHENSIVE ? A : Af) \ bn == xn
             umfpack_report(Af)
         end
     end
@@ -281,11 +279,11 @@ end
             L,U,p,q,Rs = lua.:(:)
             @test (Diagonal(Rs) * Ac)[p,q] ≈ L * U
             b  = Ac*x
-            @test lua\b ≈ x
+            @test Ac\b ≈ x
             b  = Ac'*x
-            @test lua'\b ≈ x
+            @test Ac'\b ≈ x
             b  = transpose(Ac)*x
-            @test transpose(lua)\b ≈ x
+            @test transpose(Ac)\b ≈ x
             umfpack_report(lua)
         end
     end
@@ -329,6 +327,7 @@ end
         F = lu(view(A, :, :))
         @test F isa UMFPACK.UmfpackLU{Float64,Int}
         @test F \ b ≈ Matrix(A) \ b
+        @test_throws "Pivoting" lu(A, LinearAlgebra.RowMaximum())
     end
     end
 
@@ -354,8 +353,10 @@ end
         end
     end
 
-    @testset "BigFloat not supported" for T in (BigFloat, (@static COMPREHENSIVE ? (Complex{BigFloat},) : ())...)
-        @test_throws ArgumentError lu(sparse(fill(T(1), 1, 1)))
+    @static if COMPREHENSIVE
+    @testset "lu of an abstract eltype takes the eltype of its values" begin
+        @test lu(SparseMatrixCSC{Real}(sparse([4.0 1; 1 4]))) isa UMFPACK.UmfpackLU{Float64}
+    end
     end
 
     @testset "size(::UmfpackLU)" begin
@@ -419,7 +420,7 @@ end
         A = N*I + fixture(Float64, N, N)
         X = zeros(ComplexF64, N, N)
         B = Matrix(fixture(ComplexF64, N, N))
-        luA, lufA = lu(A), LinearAlgebra.lu(Array(A))
+        luA, lufA = lu(A), lu(Array(A))
         umfpack_report(luA)
         @test ldiv!(copy(X), luA, B) ≈ ldiv!(copy(X), lufA, B)
         # a vector right-hand side has a kernel of its own
@@ -503,6 +504,7 @@ end
                 lu!(F, B; reuse_symbolic=reuse)
                 umfpack_report(F)
                 @test F\b ≈ Matrix(B)\b
+                @static COMPREHENSIVE && @test B\b ≈ Matrix(B)\b
 
                 # singular matrix
                 C = copy(B)
@@ -698,6 +700,24 @@ end
         @test_throws r"3×3.*2 rows" ldiv!(X, F, [1.0, 2])
         @test_throws r"\(3,\).*\(3, 1\)" ldiv!(X, F, reshape([1.0, 2, 3], 3, 1))
         @test X == fill(7.0, 3)
+        @static if COMPREHENSIVE
+            Y = fill(7.0, 3, 2)
+            @test_throws r"3×3.*2 rows" ldiv!(Y, F, [1.0 2; 3 4]')
+            @test Y == fill(7.0, 3, 2)
+        end
+    end
+
+    @testset "ldiv! with a workspace and any right-hand side, and B / F" begin
+        A = sparse([4.0 1 0; 1 4 1; 0 1 4])
+        F = lu(A)
+        ws = UMFPACK.UmfpackWS(F)
+        M = [1.0 2 3; 4 5 6]
+        @test ldiv!(zeros(3, 2), F, M'; workspace = ws) == ldiv!(zeros(3, 2), F, M')
+        @static if COMPREHENSIVE
+            b = sparsevec([1.0, 0, 2])
+            @test ldiv!(zeros(3), F, b; workspace = ws) == ldiv!(zeros(3), F, b) ≈ A \ Vector(b)
+        end
+        @test M / F ≈ M / Matrix(A)
     end
 
     @testset "ldiv! with strided and adjoint/transpose right-hand sides, $Tv, $Ti" for

@@ -43,7 +43,7 @@ options = load_options(joinpath(@__DIR__, "generator.toml"))
 # platform dependent. since this package is part of the default Julia distribution, we also
 # need to make sure that it can handle all platforms, including new ones that are not yet
 # supported by BinaryBuilder (the easiest solution here is to always use a single wrapper).
-options["general"]["output_file_path"] = joinpath(@__DIR__, "..", "src/wrappers.jl")
+options["general"]["output_file_path"] = joinpath(@__DIR__, "..", "src/solvers/wrappers.jl")
 args = get_default_args()
 push!(args, "-I$include_dir")
 

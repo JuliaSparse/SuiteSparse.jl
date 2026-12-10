@@ -4,19 +4,15 @@ module CHOLMODLifetimeTests
 using Test
 
 using SparseArrays
-using SuiteSparse
 using SuiteSparse.CHOLMOD
-using SuiteSparse.CHOLMOD: cholesky, ldlt
 using SuiteSparse.CHOLMOD: getcommon
-# The bindings of the CHOLMOD in use: SparseArrays' own where it still ships CHOLMOD.
-const LibSuiteSparse = parentmodule(CHOLMOD).LibSuiteSparse
-using .LibSuiteSparse
-using .LibSuiteSparse: cholmod_l_allocate_sparse, cholmod_allocate_sparse,
+using SuiteSparse.LibSuiteSparse
+using SuiteSparse.LibSuiteSparse: cholmod_l_allocate_sparse, cholmod_allocate_sparse,
     cholmod_l_allocate_dense, cholmod_allocate_dense
-using LinearAlgebra: I, diag, ldiv!, Symmetric
-using SuiteSparse.SPQR: qr
+using LinearAlgebra: I, cholesky, diag, ldiv!, ldlt, qr, Symmetric
 using Random
-include("testhelpers.jl")
+using SuiteSparse
+include("../testhelpers.jl")
 
 # Run in a fresh process: intentional collections exercise finalization and rooting.
 # The constructors must free the pointer before throwing, so the Common's
@@ -37,7 +33,7 @@ end
 # One index type and one real type per process: the process that includes this file may
 # name them in the environment. The default is the 32-bit index type, the one for which
 # the checks that an object is released through its own Common mean something.
-const Ti, Tv = let types = split(get(ENV, "SUITESPARSE_TEST_LIFETIME_TYPES", "$(first(itypes)),Float64"), ',')
+const Ti, Tv = let types = split(get(ENV, "SPARSEARRAYS_TEST_LIFETIME_TYPES", "$(first(itypes)),Float64"), ',')
     getfield(Base, Symbol(types[1])), getfield(Base, Symbol(types[2]))
 end
 

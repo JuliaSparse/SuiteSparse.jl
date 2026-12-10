@@ -10,11 +10,11 @@ export COMPREHENSIVE, STD_ELTYPES, itypes, core_itypes, eachvalue, pairwise,
     same_pattern, exact_equal, WrappedSparseVector, OpCount, mulcount, eqcount,
     opcount_sparse, CountedReads, hasunionlocal, quaternion_type, SimpleSMatrix,
     NonCSCSparse, LegacyCSC, ConcatArray, KeysVector, AllBut, MockTropical, Variable, Expression, Meters,
+    DualNumber,
     OneSided, Tagged, CustomType, UndefElt, Positive,
     check_trisolve, check_scalar_broadcast, allocated_bytes,
     show_plain, show_contents,
-    mismatch, fixture, fixturevec, fixturepair, fixturedense, fixturestrided, FIXTURE_SHAPES,
-    SPARSE_QR_IS_SPQR
+    mismatch, fixture, fixturevec, fixturepair, fixturedense, fixturestrided, FIXTURE_SHAPES
 
 using Test
 using LinearAlgebra: LinearAlgebra
@@ -30,14 +30,9 @@ end
 
 # Whether the comprehensive tests run as well: the issue regressions and the wider corner
 # cases, which the suites guard with `@static if COMPREHENSIVE`, so that a standard run
-# does not even lower them. Set by `SUITESPARSE_TEST_COMPREHENSIVE=true` in the
+# does not even lower them. Set by `SPARSEARRAYS_TEST_COMPREHENSIVE=true` in the
 # environment, which `runtests.jl` also sets for the `--comprehensive` argument.
-const COMPREHENSIVE = get(ENV, "SUITESPARSE_TEST_COMPREHENSIVE", "false") == "true"
-
-# Whether LinearAlgebra's `qr` of a sparse matrix is SPQR's: SparseArrays either still ships
-# SPQR or has no sparse QR of its own and leaves it to SuiteSparse. The suites call SPQR's
-# as `SPQR.qr`, and check LinearAlgebra's only where it is SPQR's.
-const SPARSE_QR_IS_SPQR = isdefined(SparseArrays, :SPQR) || isdefined(SparseArrays, :_nosparseqr)
+const COMPREHENSIVE = get(ENV, "SPARSEARRAYS_TEST_COMPREHENSIVE", "false") == "true"
 
 # The element types of standard mode. Test time is compilation, and one process runs
 # every suite, so a kernel compiled for these types in one suite is reused by the others.
@@ -116,6 +111,9 @@ Base.isequal(a::OpCount, b::OpCount) = (EQCOUNT[] += 1; isequal(a.x, b.x))
 Base.:+(a::OpCount, b::OpCount) = OpCount(a.x + b.x)
 Base.:-(a::OpCount, b::OpCount) = OpCount(a.x - b.x)
 Base.:-(a::OpCount) = OpCount(-a.x)
+Base.:/(a::OpCount, b::OpCount) = OpCount(a.x / b.x)
+Base.abs(a::OpCount) = OpCount(abs(a.x))
+Base.isless(a::OpCount, b::OpCount) = isless(a.x, b.x)
 Base.zero(::Type{OpCount{T}}) where {T} = OpCount(zero(T))
 Base.zero(a::OpCount) = zero(typeof(a))
 Base.one(::Type{OpCount{T}}) where {T} = OpCount(one(T))
@@ -303,6 +301,32 @@ end
 Base.zero(::Type{Meters}) = Meters(0)
 Base.one(::Type{Meters}) = 1
 
+# A dual number of forward-mode automatic differentiation, the value `v` with its derivative
+# `d`: a `Real` that is not an `AbstractFloat` and whose `float` is itself, as
+# `ForwardDiff.Dual` is. Equality compares the derivatives too, and order the values only.
+struct DualNumber <: Real
+    v::Float64
+    d::Float64
+end
+DualNumber(x::DualNumber) = x
+DualNumber(x::Real) = DualNumber(x, 0.0)
+Base.promote_rule(::Type{DualNumber}, ::Type{<:Real}) = DualNumber
+# `≈` compares as for `Float64`, as it does for `ForwardDiff.Dual`, rather than exactly
+Base.rtoldefault(::Type{DualNumber}) = Base.rtoldefault(Float64)
+Base.float(x::DualNumber) = x
+Base.zero(::Type{DualNumber}) = DualNumber(0.0, 0.0)
+Base.one(::Type{DualNumber}) = DualNumber(1.0, 0.0)
+Base.:+(a::DualNumber, b::DualNumber) = DualNumber(a.v + b.v, a.d + b.d)
+Base.:-(a::DualNumber, b::DualNumber) = DualNumber(a.v - b.v, a.d - b.d)
+Base.:-(a::DualNumber) = DualNumber(-a.v, -a.d)
+Base.:*(a::DualNumber, b::DualNumber) = DualNumber(a.v * b.v, a.d * b.v + a.v * b.d)
+Base.:/(a::DualNumber, b::DualNumber) = DualNumber(a.v / b.v, (a.d * b.v - a.v * b.d) / b.v^2)
+Base.sqrt(a::DualNumber) = (s = sqrt(a.v); DualNumber(s, a.d / 2s))
+Base.abs(a::DualNumber) = a.v < 0 ? -a : a
+Base.:(==)(a::DualNumber, b::DualNumber) = a.v == b.v && a.d == b.d
+Base.:<(a::DualNumber, b::DualNumber) = a.v < b.v
+Base.isfinite(a::DualNumber) = isfinite(a.v) && isfinite(a.d)
+
 # An element type that equals a number from the left only, as an affine expression of an
 # optimization model does.
 struct OneSided
@@ -346,7 +370,9 @@ function check_trisolve(@nospecialize(mat), @nospecialize(spvec))
     if !(mat isa Union{LinearAlgebra.UnitLowerTriangular,LinearAlgebra.UnitUpperTriangular})
         T = typeof(zero(T)/one(eltype(mat)))
     end
-    @test (mat \ spvec)::Vector{T} ≈ mat \ fspvec
+    # a sparse triangle gives a sparse solution, a dense one a dense solution
+    R = SparseArrays.issparse(mat) ? SparseArrays.SparseVector{T,SparseArrays.indtype(spvec)} : Vector{T}
+    @test (mat \ spvec)::R ≈ mat \ fspvec
     if eltype(spvec) == T
         @test LinearAlgebra.ldiv!(mat, copy(spvec)) ≈ LinearAlgebra.ldiv!(mat, copy(fspvec))
     end

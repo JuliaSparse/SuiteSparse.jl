@@ -3,14 +3,16 @@
 module SparseSolverIssuesTests
 using Test
 using SparseArrays
-using SuiteSparse
-using SuiteSparse: CHOLMOD, SPQR, UMFPACK
+using SuiteSparse: CHOLMOD, UMFPACK
 using LinearAlgebra
-# the factorizations of SuiteSparse, not the SparseArrays ones LinearAlgebra's names reach
-using SuiteSparse.CHOLMOD: cholesky, ldlt
-using SuiteSparse.UMFPACK: lu
 using Serialization
-include("testhelpers.jl")
+using SuiteSparse
+include("../testhelpers.jl")
+
+@testset "Issue #9915, $Tv" for Tv in (Float32, Float64)
+    sparseI = sparse(Tv(1.0)I, 2, 2)
+    @test sparseI \ sparseI == sparseI
+end
 
 @testset "Issue 11745 - row and column pointers were not sorted in sparse(Factor)" begin
     Tv = Float64
@@ -125,6 +127,21 @@ end
     F = cholesky(A; check = false)
     @test !issuccess(F)
     @test issuccess(ldlt!(F, A))
+    A[3, 3] = 1
+    @test A[:, 3:-1:1]\fill(1., 3) == [1, 1, 1]
+end
+
+@testset "symmetric indefinite solve fallback (#325)" begin
+    # Well conditioned and symmetric indefinite with a tiny diagonal: `cholesky` fails, and
+    # an unpivoted LDLt succeeds but is inaccurate, so `\` has to fall back to `lu` (#325)
+    n = 50
+    K = spdiagm(-1 => ones(n - 1), 0 => [isodd(i) ? 1e-16 : -1e-16 for i in 1:n], 1 => ones(n - 1))
+    @test !issuccess(cholesky(Symmetric(K); check = false))
+
+    f = ones(size(K, 1))
+    u = K \ f
+    residual = norm(f - K * u) / norm(f)
+    @test residual < 1e-6
 end
 
 @testset "sparse right-hand side on a failed factorization throws (PR #1029)" begin
@@ -150,10 +167,13 @@ end
 @testset "Issue #4523 - complex sparse \\" begin
     A, b = sparse((1.0 + im)I, 2, 2), fill(1., 2)
     @test A * (lu(A)\b) ≈ b
+
+    @test det(sparse([1,3,3,1], [1,1,3,3], [1,1,1,1])) == 0
 end
 
 @testset "Issues #18246,18244 - lu sparse pivot" begin
-    A = sparse([-.01 -200 0 0; 200 .001 0 0; 0 0 1 0; 0 0 0 1])
+    A = sparse(1.0I, 4, 4)
+    A[1:2,1:2] = [-.01 -200; 200 .001]
     F = lu(A)
     UMFPACK.umfpack_report_numeric(F, 0)
     UMFPACK.umfpack_report_symbolic(F, 0)
@@ -220,7 +240,7 @@ end
 
 @testset "Issues #26367 and #26368" begin
     A = sparse([0.0 1 0 0; 0 0 0 0])
-    F = SPQR.qr(A)
+    F = qr(A)
     Fd = qr(Matrix(A))
     Qs = sparse(F.Q)
     @test Matrix(F.Q) == Matrix(Fd.Q) == Matrix(I, 2, 2)
@@ -231,7 +251,7 @@ end
 
 @testset "Issue #585 for element type: $eltyA" for eltyA in (Float32, ComplexF32)
     A = sparse(eltyA[1 0; 0 1])
-    F = SPQR.qr(A)
+    F = qr(A)
     @test eltype(F.Q) == eltype(F.R) == eltyA
 end
 
@@ -258,21 +278,48 @@ end
     @test ldiv!(lu(A), ComplexF32[1, 2]) ≈ ComplexF32.(Matrix(A) \ [1, 2])
 end
 
-@testset "the names SuiteSparse binds exist" begin
-    for name in (:increment, :increment!, :decrement, :decrement!, :LibSuiteSparse,
-                 :CHOLMOD, :SPQR, :UMFPACK)
-        @test isdefined(SuiteSparse, name)
-    end
-    @test SuiteSparse.decrement!([1, 2, 3]) == [0, 1, 2]
+@testset "factorize of an indefinite Hermitian matrix whose LDLt needs pivoting" begin
+    b = [1.0, 2.0]
+    @test factorize(sparse([0.0 1; 1 0])) \ b ≈ [0.0 1; 1 0] \ b
 end
 
 @testset "a vector times the Q of a sparse QR with one row" begin
-    for A in (sparse([2.0 1.0]), sparse(ComplexF64[2 1im])), Q in (SPQR.qr(A).Q, SPQR.qr(A).Q')
+    for A in (sparse([2.0 1.0]), sparse(ComplexF64[2 1im])), Q in (qr(A).Q, qr(A).Q')
         Qd = Q * Matrix(I, 1, 1)
         for v in ([3.0 + 1im], [1.0, 2.0], sparsevec([2], [3.0 + 1im], 2))
             @test (v * Q)::Vector ≈ Vector(v) * Qd
         end
     end
+end
+
+@testset "cond of a singular matrix is Inf" begin
+    @test cond(sparse([1.0 2; 3 6]), 1) === Inf
+    # `factorize` leaves the zero on the diagonal of a triangular or diagonal factor
+    @test cond(sparse([1.0 0; 2 0]), Inf) === Inf
+    @test cond(sparse([1.0 0; 2 0]), 1) === Inf
+    @test cond(sparse([1.0 0; 0 0]), 1) === Inf
+    # Hermitian, so `factorize` tries Cholesky and LDLt before the LU finds it singular
+    @test cond(sparse([1.0 1; 1 1]), 1) === Inf
+    # the LU works in double precision, but the result is of the matrix's precision
+    @test cond(sparse(Float32[1 2; 3 4]), 1) isa Float32
+end
+
+@testset "a wide rank-deficient system with no solution has the minimum-norm least-squares solution" begin
+    A = sparse([1.0 0 im 0; 0 1 0 1; 1 0 im 0])   # of rank 2, the third row is the first
+    b = [1.0, 2.0, 3.0]                            # but b[3] != b[1]
+    x = Matrix(A) \ b
+    @test A \ b ≈ x
+    @test lq(A) \ b ≈ x
+    @test transpose(copy(transpose(A))) \ b ≈ x
+end
+
+@testset "the names SuiteSparse.jl binds exist" begin
+    # the names that the SuiteSparse stdlib has bound since the solvers moved to SparseArrays
+    for name in (:increment, :increment!, :decrement, :decrement!, :LibSuiteSparse,
+                 :CHOLMOD, :SPQR, :UMFPACK)
+        @test isdefined(SuiteSparse, name)
+    end
+    @test SuiteSparse.decrement!([1, 2, 3]) == [0, 1, 2]
 end
 
 end # module

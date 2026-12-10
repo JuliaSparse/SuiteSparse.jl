@@ -6,7 +6,6 @@ module SparseThreadsChildTests
 # child compiles everything it runs from scratch, so the file loads nothing it does not
 # need, the shared test helpers included.
 using Test, SparseArrays, SuiteSparse, LinearAlgebra, Random
-using SuiteSparse: CHOLMOD, SPQR, UMFPACK
 Base.Experimental.@compiler_options optimize=0
 
 Random.seed!(1234)
@@ -17,7 +16,7 @@ b = rand(200)
 function test(n::Integer)
     _A = A[1:n, 1:n]
     _b = b[1:n]
-    x = SPQR.qr(_A) \ _b
+    x = qr(_A) \ _b
     return norm(x)
 end
 
@@ -28,10 +27,9 @@ end
 
 @test res_threads ≈ [test(i + 100) for i in 1:100]
 
-const FACTORIZATIONS = Dict("lu" => UMFPACK.lu, "cholesky" => CHOLMOD.cholesky, "qr" => qr)
-cases = map(split(get(ENV, "SUITESPARSE_TEST_THREADS_CASES", ""), ';'; keepempty=false)) do case
+cases = map(split(get(ENV, "SPARSEARRAYS_TEST_THREADS_CASES", ""), ';'; keepempty=false)) do case
     factorize, T, Ti = split(case, ',')
-    (FACTORIZATIONS[factorize], getfield(Base, Symbol(T)), getfield(Base, Symbol(Ti)))
+    (getfield(LinearAlgebra, Symbol(factorize)), getfield(Base, Symbol(T)), getfield(Base, Symbol(Ti)))
 end
 
 @testset "shared $factorize factor, $T, $Ti" for (factorize, T, Ti) in cases
@@ -50,7 +48,7 @@ end
         end
         @test all(i -> outputs[i] ≈ expected[i], eachindex(outputs))
     end
-    if factorize === UMFPACK.lu
+    if factorize === lu
         G = lu!(copy(F))
         @test G \ b ≈ Matrix(S) \ b
     end

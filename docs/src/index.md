@@ -1,38 +1,62 @@
-# SuiteSparse.jl
+# [SuiteSparse.jl](@id stdlib-sparse-solvers)
 
 ```@meta
-DocTestSetup = quote
-    using SparseArrays, SuiteSparse, LinearAlgebra
-    using SuiteSparse: CHOLMOD, SPQR, UMFPACK
-end
+DocTestSetup = :(using SparseArrays, SuiteSparse, LinearAlgebra)
 ```
 
-SuiteSparse.jl wraps the CHOLMOD, UMFPACK and SPQR solvers of
+SuiteSparse.jl wraps the CHOLMOD, UMFPACK and SPQR libraries of
 [SuiteSparse](https://github.com/DrTimothyAldenDavis/SuiteSparse), which are licensed under
-the GPL. Julia built with `USE_GPL_LIBS=0` leaves them out, and with them everything on
-this page.
+the GPL, for the sparse matrices of SparseArrays. They give the sparse `lu`, `cholesky`,
+`ldlt`, `qr` and `lq`, and the `\` and `factorize` built on them. While SparseArrays ships
+its own copy of these solvers, this package reexports SparseArrays' modules, so loading it
+changes nothing. Julia built with `USE_GPL_LIBS=0` leaves them out, and with them
+everything on this page.
 
 ## [Solving linear systems](@id man-sparse-solving)
 
-SparseArrays factorizes sparse matrices with its own LU and Cholesky, and `lu`,
-`cholesky`, `ldlt`, `factorize` and `\` of a sparse matrix stay SparseArrays' when this
-package is loaded. Its factorizations are called by their qualified names:
+Sparse factorizations call SuiteSparse:
 
 | Function | Returns | Library |
 |:---------|:--------|:--------|
-| [`CHOLMOD.cholesky`](@ref SuiteSparse.CHOLMOD.cholesky), [`CHOLMOD.ldlt`](@ref SuiteSparse.CHOLMOD.ldlt) | [`CHOLMOD.Factor`](@ref SuiteSparse.CHOLMOD.Factor) | CHOLMOD |
-| [`UMFPACK.lu`](@ref SuiteSparse.UMFPACK.lu) | [`UMFPACK.UmfpackLU`](@ref SuiteSparse.UMFPACK.UmfpackLU) | UMFPACK |
-| [`SPQR.qr`](@ref SuiteSparse.SPQR.qr) | [`SPQR.QRSparse`](@ref SuiteSparse.SPQR.QRSparse) | SPQR |
-| [`SPQR.lq`](@ref SuiteSparse.SPQR.lq) | `SPQR.AdjointQRSparse`, the adjoint of `qr(A')` | SPQR |
+| [`cholesky`](@ref SuiteSparse.CHOLMOD.cholesky), [`ldlt`](@ref SuiteSparse.CHOLMOD.ldlt) | [`CHOLMOD.Factor`](@ref SuiteSparse.CHOLMOD.Factor) | CHOLMOD |
+| [`lu`](@ref SuiteSparse.UMFPACK.lu) | [`UMFPACK.UmfpackLU`](@ref SuiteSparse.UMFPACK.UmfpackLU) | UMFPACK |
+| [`qr`](@ref SuiteSparse.SPQR.qr) | [`SPQR.QRSparse`](@ref SuiteSparse.SPQR.QRSparse) | SPQR |
+| [`lq`](@ref SuiteSparse.SPQR.lq) | `SPQR.AdjointQRSparse`, the adjoint of `qr(A')` | SPQR |
 
-Where SparseArrays has no sparse QR of its own, `qr`, `lq` and `rank` of a `SparseMatrixCSC`
-are SPQR's, and so is the least squares solve `A \ b` of a tall `A` and the minimum-norm
-solve of a wide one, which SparseArrays does through `qr` and `lq`. Without this package
-they throw. Where SparseArrays has a sparse QR, `qr` is that one, and SPQR's is called as
-`SPQR.qr` and `SPQR.lq`. `qr(A) \ b` of a wide `A` returns a basic solution, with the free variables
-zero.
+UMFPACK works in `Float64` and `ComplexF64` with `Int32` or `Int64` indices, and `lu`
+converts `Float16`, `Float32`, integer and rational matrices, real or complex, to these.
+Any other matrix, such as one of `BigFloat`, of dual numbers or of fixed-point numbers, or
+one with another index type, is factorized in Julia, in its own arithmetic: `lu` returns a
+`LinearAlgebra.LU` with sparse factors, computed with partial pivoting and no
+fill-reducing column ordering, while `\` and `factorize` use
+[`SparseArrays.sparselu`](@ref), which orders the matrix to reduce fill. Builds without the
+GPL-licensed libraries do so for every sparse matrix.
+
+For a sparse `A` and a dense `b`, `A \ b` picks a method from the structure of `A` and
+returns a dense result. `factorize(A)` makes the same choice and returns the
+factorization. With a sparse `b` the result is sparse, as described under *Sparse
+right-hand sides* in the SparseArrays manual.
+
+* Diagonal or triangular: substitution, no factorization.
+* Hermitian (symmetric, if real): [`cholesky`](@ref SuiteSparse.CHOLMOD.cholesky). If
+  the matrix is not positive definite, `\` uses [`lu`](@ref SuiteSparse.UMFPACK.lu) and
+  `factorize` returns the [`ldlt`](@ref SuiteSparse.CHOLMOD.ldlt) factorization. The LDLt
+  factorization does not pivot, so it can lose accuracy on a matrix with small diagonal
+  entries even when that matrix is well conditioned; `lu(A)` and `A \ b` pivot.
+* Other square: [`lu`](@ref SuiteSparse.UMFPACK.lu), or for a matrix that UMFPACK does not
+  take, Hermitian or not, [`SparseArrays.sparselu`](@ref).
+* Tall: [`qr`](@ref SuiteSparse.SPQR.qr), giving the least squares solution.
+* Wide: [`lq`](@ref SuiteSparse.SPQR.lq), giving the minimum-norm solution, or the
+  minimum-norm least-squares solution if `A` is rank deficient, as dense `\` does.
+  `qr(A) \ b` instead returns a basic solution, with the free variables zero.
+
+The structure is read from the stored values, so a symmetric matrix does not need a
+`Symmetric` wrapper. `A' \ b` and `transpose(A) \ b` make the same choices.
 
 ```jldoctest
+julia> factorize(sparse([4.0 1 0; 1 4 1; 0 1 4])) isa SuiteSparse.CHOLMOD.Factor
+true
+
 julia> A = sparse([1.0 0 1 0; 0 1 0 1]); b = [1.0, 2.0];
 
 julia> A \ b ≈ [0.5, 1.0, 0.5, 1.0]
@@ -60,13 +84,13 @@ the numerical factorization, reusing the symbolic analysis in `F`.
 
 The symbolic analysis is valid only for the pattern it was computed from, and an in-place
 update of a `SparseMatrixCSC` can change that pattern: `A .= M .- c .* B` drops an entry
-wherever the difference is zero. A [fixed-pattern matrix](https://docs.julialang.org/en/v1/stdlib/SparseArrays/) cannot
+wherever the difference is zero. A [fixed-pattern matrix](@ref man-sparse-fixed) cannot
 lose or gain an entry, so it can be refilled and refactorized any number of times:
 
 ```jldoctest
 julia> A = SparseArrays.fixed(sparse([2.0 1 0; 0 3 1; 1 0 4])); b = [1.0, 2.0, 3.0];
 
-julia> F = UMFPACK.lu(A); x = similar(b); ldiv!(x, F, b);
+julia> F = lu(A); x = similar(b); ldiv!(x, F, b);
 
 julia> A .= 2 .* A; nnz(A)
 6
@@ -99,7 +123,7 @@ return dense arrays.
 ```jldoctest
 julia> S = sparse([4.0 1 0; 1 4 1; 0 1 4]); b = [1.0, 2.0, 3.0];
 
-julia> C = CHOLMOD.cholesky(S);
+julia> C = cholesky(S);
 
 julia> sparse(C.L) * sparse(C.L)' ≈ S[C.p, C.p]
 true
@@ -121,7 +145,7 @@ A failed factorization throws a `PosDefException` (`cholesky`), a `ZeroPivotExce
 ```jldoctest
 julia> N = sparse([1.0 2; 2 1]);
 
-julia> issuccess(CHOLMOD.cholesky(N; check = false)), issuccess(CHOLMOD.ldlt(N; check = false))
+julia> issuccess(cholesky(N; check = false)), issuccess(ldlt(N; check = false))
 (false, true)
 ```
 
@@ -133,7 +157,7 @@ one factorization at the same time. Give each task its own workspace, made with
 `similar(ws)`, to avoid allocating in `ldiv!`.
 
 ```julia
-F = UMFPACK.lu(A)    # or CHOLMOD.cholesky(A), or qr(A)
+F = lu(A)                       # or cholesky(A), or qr(A)
 X = similar(B)
 Threads.@threads for j in axes(B, 2)
     ldiv!(view(X, :, j), F, view(B, :, j))
@@ -157,7 +181,7 @@ function has the detail.
 - `cholesky` and `ldlt` take `perm`, a permutation to use instead of CHOLMOD's
   fill-reducing ordering, and `shift`, to factorize `A + shift*I` without forming it.
 - `lu` takes `q`, an initial column ordering, and `control`, UMFPACK's vector of settings.
-  Unlike UMFPACK itself, this package turns iterative refinement off by default.
+  Unlike UMFPACK itself, SparseArrays turns iterative refinement off by default.
 - `qr` takes `ordering`, the fill-reducing column ordering, and `tol`: columns whose norm
   drops to `tol` or below are treated as zero, which is how rank deficiency is detected.
   `rank(F)` is the numerical rank for that `tol`.
@@ -165,7 +189,7 @@ function has the detail.
 ```jldoctest
 julia> A = sparse([2.0 1 1; 1 2 0; 1 0 2]);
 
-julia> nnz(CHOLMOD.cholesky(A)), nnz(CHOLMOD.cholesky(A; perm = 1:3))
+julia> nnz(cholesky(A)), nnz(cholesky(A; perm = 1:3))
 (5, 6)
 
 julia> B = sparse([1.0 1; 1 1; 1 1 + 1e-10]);
@@ -176,7 +200,7 @@ julia> rank(qr(B)), rank(qr(B; tol = 1e-8))
 
 ## Using a different SuiteSparse build
 
-By default the solvers use the SuiteSparse libraries of `SuiteSparse_jll`, which Julia bundles. To use another
+By default the solvers use the SuiteSparse libraries bundled with Julia. To use another
 build, such as one with GPU support, call
 [`SuiteSparse.LibSuiteSparse.set_libdir!(dir)`](@ref SuiteSparse.LibSuiteSparse.set_libdir!)
 before the first solver call, or set `JULIA_SUITESPARSE_LIBDIR` before starting Julia.
@@ -186,7 +210,7 @@ Packages that call `SuiteSparse_jll` directly are not affected.
 DocTestSetup = nothing
 ```
 
-## API
+## [Sparse Linear Solvers API](@id stdlib-sparse-solvers-api)
 
 ### CHOLMOD
 

@@ -10,7 +10,6 @@ function testprocess(script; threads=1, env=Pair{String,String}[])
     prelude = """
         using Test, SparseArrays, SuiteSparse
         @test samefile(pathof(SparseArrays), $(repr(pathof(SparseArrays))))
-        @test samefile(pathof(SuiteSparse), $(repr(pathof(SuiteSparse))))
         @test Threads.nthreads(:default) == $threads
         """
     cmd = `$(Base.julia_cmd()) $projectflag --startup-file=no --depwarn=error --threads=$threads,0 -e $(prelude * script)`
@@ -33,19 +32,18 @@ end
 # caller chooses the cases a child runs and passes them through the environment.
 
 # `threads_child.jl` in a child: the threaded tests, with the shared-factor tests for the
-# given `(factorization, eltype, index type)` cases, the factorization named `:lu`
-# (UMFPACK), `:cholesky` (CHOLMOD) or `:qr` (SPQR).
-const THREADS_CASES_ENV = "SUITESPARSE_TEST_THREADS_CASES"
+# given `(factorization, eltype, index type)` cases.
+const THREADS_CASES_ENV = "SPARSEARRAYS_TEST_THREADS_CASES"
 threadsprocess(cases; threads) =
     testprocess("include($(repr(joinpath(@__DIR__, "threads_child.jl"))))"; threads,
                 env=[THREADS_CASES_ENV => join((join(case, ',') for case in cases), ';')])
 # The shared-factor cases of the standard suite: UMFPACK and CHOLMOD once each. A child
 # compiles everything it runs from scratch, which is its whole cost, so each case is a
 # second or two; the iteration counts are nearly free.
-threads_standard_cases() = Any[(:lu, Float64, Int), (:cholesky, Float64, Int)]
+threads_standard_cases() = Any[(lu, Float64, Int), (cholesky, Float64, Int)]
 
 # `cholmod_lifetime.jl` for one index type and one real type.
-const LIFETIME_TYPES_ENV = "SUITESPARSE_TEST_LIFETIME_TYPES"
+const LIFETIME_TYPES_ENV = "SPARSEARRAYS_TEST_LIFETIME_TYPES"
 lifetimeprocess(Ti, Tv) =
     testprocess("include($(repr(joinpath(@__DIR__, "cholmod_lifetime.jl"))))";
                 env=[LIFETIME_TYPES_ENV => "$Ti,$Tv"])

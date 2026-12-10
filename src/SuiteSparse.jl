@@ -3,43 +3,44 @@
 """
     SuiteSparse
 
-Julia wrappers for the CHOLMOD, SPQR and UMFPACK solvers of SuiteSparse.
-
-SparseArrays factorizes sparse matrices with its own LU and Cholesky; this package does
-not change what `lu`, `cholesky`, `ldlt`, `factorize` or `\\` do on SparseArrays types.
-Its factorizations are built with [`UMFPACK.lu`](@ref SuiteSparse.UMFPACK.lu),
-[`CHOLMOD.cholesky`](@ref SuiteSparse.CHOLMOD.cholesky) and
-[`CHOLMOD.ldlt`](@ref SuiteSparse.CHOLMOD.ldlt). It does provide `qr` of a
-`SparseMatrixCSC`, which SparseArrays leaves to this package.
+Julia wrappers for the CHOLMOD, SPQR and UMFPACK solvers of SuiteSparse, which give the
+sparse `lu`, `cholesky`, `ldlt`, `qr` and `lq`, and the `\\` and `factorize` built on them,
+for the matrices of SparseArrays, and for the AMD and COLAMD orderings of its `sparselu`.
+The submodules are `UMFPACK`, `CHOLMOD`, `SPQR` and the generated bindings
+`LibSuiteSparse`.
 """
 module SuiteSparse
 
 using SparseArrays
-const increment = SparseArrays.increment
-const increment! = SparseArrays.increment!
-const decrement = SparseArrays.decrement
-const decrement! = SparseArrays.decrement!
 
-include("internals.jl")
-include("LibSuiteSparse.jl")
-
-# A SparseArrays that still ships a solver keeps it, and this package reexports it: a
-# second copy would overwrite its methods of SparseArrays functions. The SPQR here is
-# built on the CHOLMOD here, so the two come from the same package.
-@static if Base.USE_GPL_LIBS
-    @static if isdefined(SparseArrays, :UMFPACK)
+# A SparseArrays that still ships the SuiteSparse wrappers keeps them, and this package
+# reexports its modules: a second copy would overwrite its methods of SparseArrays
+# functions, and a second `LibSuiteSparse` would define C struct types that the pointers of
+# its `CHOLMOD` do not match. The files in `src/solvers` are copies of SparseArrays', and
+# are loaded once SparseArrays no longer ships them. Everything that needs the GPL
+# libraries is in `src/solvers` and `test/solvers`.
+@static if isdefined(SparseArrays, :LibSuiteSparse)
+    const increment = SparseArrays.increment
+    const increment! = SparseArrays.increment!
+    const decrement = SparseArrays.decrement
+    const decrement! = SparseArrays.decrement!
+    const LibSuiteSparse = SparseArrays.LibSuiteSparse
+    @static if Base.USE_GPL_LIBS
         const UMFPACK = SparseArrays.UMFPACK
-    else
-        include("umfpack.jl")
-    end
-    @static if isdefined(SparseArrays, :CHOLMOD)
         const CHOLMOD = SparseArrays.CHOLMOD
-        @static if isdefined(SparseArrays, :SPQR)
-            const SPQR = SparseArrays.SPQR
-        end
-    else
-        include("cholmod.jl")
-        include("spqr.jl")
+        const SPQR = SparseArrays.SPQR
+    end
+else
+    include("common.jl")
+    # the bindings of every library, which load it only when called
+    include("solvers/LibSuiteSparse.jl")
+    # AMD and COLAMD are BSD-licensed, and every build of Julia ships them
+    include("orderings.jl")
+    @static if Base.USE_GPL_LIBS
+        include("solvers/umfpack.jl")
+        include("solvers/cholmod.jl")
+        include("solvers/spqr.jl")
+        include("solvers/precompile.jl")
     end
 end
 

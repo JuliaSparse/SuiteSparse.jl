@@ -3,20 +3,17 @@
 module CHOLMODTests
 using Test
 
-using SuiteSparse
 using SuiteSparse.CHOLMOD
-# CHOLMOD's own `cholesky` and `ldlt`; those of a sparse matrix in SparseArrays are its
-# supernodal factorizations
-using SuiteSparse.CHOLMOD: cholesky, ldlt
 using Serialization
-using LinearAlgebra: LinearAlgebra,
-    I, cholesky!, det, diag, eigmax, ishermitian, isposdef, issuccess,
-    issymmetric, ldiv!, ldlt!, logdet, norm, opnorm, Diagonal, Hermitian, Symmetric,
+using LinearAlgebra:
+    I, cholesky, cholesky!, det, diag, eigmax, ishermitian, isposdef, issuccess,
+    issymmetric, ldiv!, ldlt, ldlt!, logdet, norm, opnorm, Diagonal, Hermitian, Symmetric,
     PosDefException, ZeroPivotException, RowMaximum
 using SparseArrays
 using SparseArrays: getcolptr
 using SuiteSparse.LibSuiteSparse
-include("testhelpers.jl")
+using SuiteSparse
+include("../testhelpers.jl")
 
 # CHOLMOD tests
 Ti, Tv = only(core_itypes), Float64
@@ -372,16 +369,15 @@ end
     P = hcat(B, zeros(Tv, 6))
     ldiv!(view(P, :, 2:9), F, view(P, :, 1:8))
     @test P[:, 2:9] ≈ X
-    # non-contiguous outputs are rejected: CHOLMOD overwrites the leading dimension of the output
+    # a non-contiguous output is solved into a copy: CHOLMOD overwrites the leading dimension
+    # of the output
     Q = zeros(Tv, 9, 8)
-    @test_throws ArgumentError ldiv!(view(Q, 1:6, :), F, B)
+    @test ldiv!(view(Q, 1:6, :), F, B) ≈ X
     @static if COMPREHENSIVE
     q = zeros(Tv, 12)
-    @test_throws ArgumentError ldiv!(view(q, 1:2:11), F, B[:, 1])
-    # so are right-hand sides whose elements are not adjacent
-    x = zeros(Tv, 6)
-    @test_throws "unit stride" ldiv!(x, F, view(q, 1:2:11))
-    @test iszero(x)
+    @test ldiv!(view(q, 1:2:11), F, B[:, 1]) ≈ X[:, 1]
+    # and so is a right-hand side whose elements are not adjacent
+    @test ldiv!(zeros(Tv, 6), F, view(q, 1:2:11)) ≈ F \ X[:, 1]
     # a strided RHS is fine: CHOLMOD only reads it
     R = zeros(Tv, 9, 8)
     R[1:6, :] .= B
@@ -423,7 +419,7 @@ end
 
 for Tv ∈ (@static COMPREHENSIVE ? (Float32, Float64) : (Float64,))
 @testset "per-type buffers should be concretely typed" begin
-    @test @inferred(CHOLMOD.getcommon()) isa Base.RefValue
+    @test @inferred(SuiteSparse.CHOLMOD.getcommon()) isa Base.RefValue
     F = cholesky(sparse(Tv[2 1; 1 2]))
     ws = CHOLMOD.CholmodWS(F)
     @test @inferred((ws -> ws.Y[])(ws)) isa Ptr
@@ -561,20 +557,19 @@ module CHOLMODOpsTests
 # Core Sparse/Dense/Factor operations, factor extraction and regression tests for CHOLMOD.
 using Test
 
-using SuiteSparse
 using SuiteSparse.CHOLMOD
 using SuiteSparse.CHOLMOD: getcommon
-using SuiteSparse.CHOLMOD: cholesky, ldlt
 using Serialization
-using LinearAlgebra: LinearAlgebra,
-    I, cholesky!, cond, det, diag, eigmax, ishermitian, isposdef, issuccess,
-    issymmetric, ldiv!, ldlt!, logabsdet, logdet, norm, opnorm, Diagonal, Hermitian, Symmetric,
+using LinearAlgebra:
+    I, cholesky, cholesky!, cond, det, diag, eigmax, factorize, ishermitian, isposdef, issuccess,
+    issymmetric, ldiv!, ldlt, ldlt!, logabsdet, logdet, norm, opnorm, Diagonal, Hermitian, Symmetric,
     PosDefException, ZeroPivotException, RowMaximum, NoPivot, Adjoint
 using SparseArrays
 using SparseArrays: getcolptr
 using SuiteSparse.LibSuiteSparse
 using SuiteSparse.LibSuiteSparse: cholmod_l_allocate_sparse, cholmod_allocate_sparse
-include("testhelpers.jl")
+using SuiteSparse
+include("../testhelpers.jl")
 
 # CHOLMOD tests
 Ti, Tv = only(core_itypes), Float64
@@ -591,8 +586,8 @@ end
     A1pdSparse = CHOLMOD.Sparse(
         size(A1pd, 1),
         size(A1pd, 2),
-        SparseArrays.decrement(getcolptr(A1pd)),
-        SparseArrays.decrement(rowvals(A1pd)),
+        SuiteSparse.decrement(getcolptr(A1pd)),
+        SuiteSparse.decrement(rowvals(A1pd)),
         nonzeros(A1pd))
 
     ## High level interface
@@ -849,7 +844,7 @@ end
         Fs = cholesky(As, perm=p)
         @test Fs.p == p
         Afp = Af[p,p]
-        Lfp = Matrix(LinearAlgebra.cholesky(Afp).L)
+        Lfp = Matrix(cholesky(Afp).L)
         Ls = sparse(Fs.L)
         @test mismatch(Ls, Lfp; Ti=Ti, approx=true) === nothing
         @test Ls * Ls' ≈ Afp
@@ -1055,10 +1050,34 @@ end
 @testset "Test that imaginary parts in Hermitian{T,SparseMatrixCSC{T}} are ignored" begin
     A = sparse([1,2,3,4,1], [1,2,3,4,2], [complex(2.0,1),2,2,2,1])
     Fs = cholesky(Hermitian(A))
-    Fd = LinearAlgebra.cholesky(Hermitian(Array(A)))
+    Fd = cholesky(Hermitian(Array(A)))
     @test sparse(Fs) ≈ Hermitian(A)
     @test Fs\fill(1., 4) ≈ Fd\fill(1., 4)
 end
+end
+
+@testset "\\ '\\ and transpose(...)\\" begin
+    # Test that \ and '\ and transpose(...)\ work for Symmetric and Hermitian. This is just
+    # a dispatch exercise so it doesn't matter that the complex matrix has
+    # zero imaginary parts
+    # scaled so that Apre is indefinite and Apre + 10I diagonally dominant
+    Apre = fixture(Tv, 10, 10) / 40 - I
+    for A in (Symmetric(Apre), (@static COMPREHENSIVE ? (Hermitian(Apre),
+              Symmetric(Apre + 10I), Hermitian(Apre + 10I),
+              Hermitian(complex(Apre))) : ())...)
+        local A, x, b
+        x = @static COMPREHENSIVE ? fill(1, 10) : ones(Tv, 10)
+        b = A*x
+        @test @inferred A\b ≈ x
+        @test transpose(A)\b ≈ A'\b
+    end
+    # a positive definite complex matrix
+    A = Hermitian(SparseMatrixCSC{Complex{Tv},Ti}(Complex{Tv}[4 im 0; -im 3 1; 0 1 2]))
+    x = Complex{Tv}[1, 1, 1]
+    b = A*x
+    @test @inferred A\b ≈ x
+    @test A'\b ≈ x
+    @test transpose(A)\b ≈ conj(A\conj(b))
 end
 
 @testset "Check that Symmetric{SparseMatrixCSC} can be constructed from CHOLMOD.Sparse" begin
@@ -1277,6 +1296,9 @@ end
     A = fixture(Tv, 10, 10); A = A'A + I
     @test issuccess(cholesky(view(A, :, :)))
     @test issuccess(cholesky(Symmetric(view(A, :, :))))
+    @test_throws ErrorException cholesky(view(A, :, :), RowMaximum())
+    @test issuccess(cholesky(A, NoPivot()))
+    @test issuccess(cholesky(view(A, :, :), NoPivot()))
 
     # each wrapper once, and in comprehensive mode each of them with the other element type or factorization
     cases = ((Tv, 1, cholesky), (Tv, 3, cholesky))
@@ -1295,6 +1317,11 @@ end
         @test ldiv!(F, copy(X)) ≈ F \ X
         @test ldiv!(F, copy(b)) ≈ F \ b
         @test ldiv!(F', copy(b)) ≈ F \ b
+        # inv factorizes with CHOLMOD, also when cholesky fails and ldlt takes over
+        for H in (Hermitian(B), Hermitian(B - 10I))
+            @test factorize(H) isa CHOLMOD.Factor{T}
+            @test inv(H) ≈ inv(Matrix(H))
+        end
     end
     # the transpose of a complex matrix
     Bc = SparseMatrixCSC{Complex{Tv},Ti}(Complex{Tv}[4 im 0; -im 3 1; 0 1 2])
@@ -1306,6 +1333,31 @@ end
     C = fixture(Complex{Tv}, 10, 10); C = C + transpose(C)
     for S in (Symmetric(C), (@static COMPREHENSIVE ? (Symmetric(view(C, 1:8, 1:8)),) : ())...), f in (cholesky, (@static COMPREHENSIVE ? (ldlt,) : ())...)
         @test_throws "Hermitian" f(S)
+    end
+end
+
+@testset "ldiv! and / for any right-hand side, and the eltype of the solution" begin
+    A = SparseMatrixCSC{Tv,Ti}(Tv[4 1 0; 1 4 1; 0 1 4])
+    F = cholesky(A)
+    M = Tv[1 2 3; 4 5 6]
+    @test ldiv!(zeros(Tv, 3, 2), F, M'; workspace = CHOLMOD.CholmodWS(F)) == F \ M'
+    @test M / F ≈ M / Matrix(A)
+    @static if COMPREHENSIVE
+    # a right-hand side of the wrong size throws before the output is written
+    x = fill(Tv(7), 3)
+    @test_throws DimensionMismatch ldiv!(x, F, sparsevec(Tv[1, 2]))
+    @test_throws "RHS has 2 rows" ldiv!(x, F, Tv[1 2; 3 4]')
+    @test x == fill(Tv(7), 3)
+    @test ldiv!(zeros(Tv, 3), F, sparsevec(Tv[1, 0, 2]); workspace = CHOLMOD.CholmodWS(F)) == F \ Tv[1, 0, 2]
+    @test ldiv!(F, copy(M)') == F \ M'
+    @test M / F' ≈ M / Matrix(A)
+    # a factor of a narrower eltype than the right-hand side is converted to its precision,
+    # as for a dense factorization
+    F32 = cholesky(SparseMatrixCSC{Float32,Ti}(A))
+    b = Tv[1, 2, 3]
+    @test @inferred(F32 \ b)::Vector{Tv} ≈ Matrix(A) \ b rtol = sqrt(eps(Float32))
+    @test ldiv!(zeros(Tv, 3), F32, b) == F32 \ b
+    @test (M / F32)::Matrix{Tv} ≈ M / Matrix(A) rtol = sqrt(eps(Float32))
     end
 end
 
@@ -1339,11 +1391,11 @@ end
             for B in (S, N)
                 X = op(F) \ B
                 @test X isa SparseMatrixCSC{T}
-                @test mismatch(X, M \ Matrix(B); Ti=Ti2, approx=true) === nothing
+                @test mismatch(X, M \ Matrix(B); Ti=promote_type(Ti2, Int), approx=true) === nothing
             end
             x = op(F) \ v
             @test x isa SparseVector{T}
-            @test mismatch(x, M \ Vector(v); Ti=Ti2, approx=true) === nothing
+            @test mismatch(x, M \ Vector(v); Ti=promote_type(Ti2, Int), approx=true) === nothing
         end
     end
     # the transpose of a complex factorization is not its adjoint

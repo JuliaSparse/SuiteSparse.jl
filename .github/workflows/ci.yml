@@ -11,7 +11,7 @@ on:
     tags: '*'
 jobs:
   test:
-    name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }} - ${{ github.event_name }}
+    name: Julia ${{ matrix.version }} - ${{ matrix.os }} - ${{ matrix.arch }} - SparseArrays ${{ matrix.sparsearrays }} - ${{ github.event_name }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -24,10 +24,19 @@ jobs:
           - windows-latest
         arch:
           - x64
+        # `main` still ships the solvers, which this package then reexports; the branch of
+        # JuliaSparse/SparseArrays.jl that removes them runs the copies here
+        sparsearrays:
+          - 'main'
         include:
           - os: ubuntu-latest
             version: 'nightly'
             arch: x86
+            sparsearrays: 'main'
+          - os: ubuntu-latest
+            version: 'nightly'
+            arch: x64
+            sparsearrays: 'vs/remove-solvers'
     steps:
       - uses: actions/checkout@v4
       - uses: julia-actions/setup-julia@v2
@@ -37,6 +46,10 @@ jobs:
       - uses: julia-actions/cache@v2
       # While Julia still bundles SuiteSparse as a stdlib, test this copy under another UUID.
       - run: julia --color=yes .ci/test_and_change_uuid.jl
+      # the copied tests follow SparseArrays `main`, ahead of the copy that nightly bundles
+      - run: julia --color=yes --project -e 'using Pkg; Pkg.add(url="https://github.com/JuliaSparse/SparseArrays.jl", rev=ARGS[1])' '${{ matrix.sparsearrays }}'
+        shell: bash
+      - run: julia --color=yes .ci/check-gpl-usage.jl
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
       - uses: julia-actions/julia-processcoverage@v1
