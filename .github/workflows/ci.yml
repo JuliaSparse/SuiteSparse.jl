@@ -24,8 +24,6 @@ jobs:
           - windows-latest
         arch:
           - x64
-        # `main` still ships the solvers, which this package then reexports; the branch of
-        # JuliaSparse/SparseArrays.jl that removes them runs the copies here
         sparsearrays:
           - 'main'
         include:
@@ -33,10 +31,6 @@ jobs:
             version: 'nightly'
             arch: x86
             sparsearrays: 'main'
-          - os: ubuntu-latest
-            version: 'nightly'
-            arch: x64
-            sparsearrays: 'vs/remove-solvers'
     steps:
       - uses: actions/checkout@v4
       - uses: julia-actions/setup-julia@v2
