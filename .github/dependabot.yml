@@ -6,6 +6,9 @@ updates:
     schedule:
       interval: "monthly"
   - package-ecosystem: "julia"
-    directory: "/" # The [compat] section of Project.toml
+    directories: # Each with a [compat] section in its Project.toml
+      - "/"
+      - "/docs"
+      - "/gen"
     schedule:
       interval: "monthly"
