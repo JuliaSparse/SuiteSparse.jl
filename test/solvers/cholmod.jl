@@ -1459,6 +1459,24 @@ end
 end
 end
 
+# a 32-bit build has only the index type `Int32`
+Int === Int64 && @testset "an index type conversion reads no slot that is not in use" begin
+    F = cholesky(sparse(Int32[1, 2], Int32[1, 2], [1.0, 1.0]))
+    # an empty matrix has one slot, and an unpacked one has slots after each column
+    E = CHOLMOD.allocate_sparse(2, 1, 1, true, true, 0, Float64, Int64)
+    s = unsafe_load(CHOLMOD.typedpointer(E))
+    unsafe_wrap(Array, s.p, 2) .= 0
+    unsafe_store!(s.i, typemax(Int64))
+    @test iszero(F \ E)
+    U = CHOLMOD.allocate_sparse(2, 2, 4, true, false, 0, Float64, Int64)
+    s = unsafe_load(CHOLMOD.typedpointer(U))
+    unsafe_wrap(Array, s.p, 3) .= [0, 2, 4]
+    unsafe_wrap(Array, s.nz, 2) .= 1
+    unsafe_wrap(Array, s.i, 4) .= [1, typemax(Int64), 0, typemax(Int64)]
+    unsafe_wrap(Array, Ptr{Float64}(s.x), 4) .= 1:4
+    @test Array(convert(CHOLMOD.Sparse{Float64,Int32}, U)) == [0 3; 1 0]
+end
+
 @testset "rcond (#118)" begin
     D = SparseMatrixCSC{Tv,Ti}(sparse(Diagonal(Tv[1, 2, 4])))
     # exact for a diagonal matrix, and the same estimate from LL' and LDL'

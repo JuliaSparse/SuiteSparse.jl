@@ -1248,19 +1248,26 @@ function Base.convert(::Type{Sparse{Tnew, Inew}}, A::Sparse{Tv, Ti}) where {Tnew
         ap = unsafe_wrap(Array, a.p, (a.ncol + 1,), own = false)
         sp = unsafe_wrap(Array, s.p, (s.ncol + 1,), own = false)
         copyto!(sp, ap)
+        if Bool(a.packed)
+            counts = diff(ap)
+        else
+            # nz has length ncol (not ncol + 1 like p)
+            counts = unsafe_wrap(Array, a.nz, (a.ncol,), own = false)
+            copyto!(unsafe_wrap(Array, s.nz, (s.ncol,), own = false), counts)
+        end
+        # copy only the entries in use: the other slots are not initialized, and an index read
+        # from one need not fit `Inew`
         ai = unsafe_wrap(Array, a.i, (a.nzmax,), own = false)
         si = unsafe_wrap(Array, s.i, (s.nzmax,), own = false)
-        copyto!(si, ai)
-        if !Bool(a.packed)
-            # nz has length ncol (not ncol + 1 like p)
-            anz = unsafe_wrap(Array, a.nz, (a.ncol,), own = false)
-            snz = unsafe_wrap(Array, s.nz, (s.ncol,), own = false)
-            copyto!(snz, anz)
+        for j in eachindex(counts)
+            copyto!(si, ap[j] + 1, ai, ap[j] + 1, counts[j])
         end
         if a.x != C_NULL
             ax = unsafe_wrap(Array, Ptr{Tv}(a.x), (a.nzmax,), own = false)
             sx = unsafe_wrap(Array, Ptr{Tnew}(s.x), (s.nzmax,), own = false)
-            copyto!(sx, ax)
+            for j in eachindex(counts)
+                copyto!(sx, ap[j] + 1, ax, ap[j] + 1, counts[j])
+            end
         end
     end
     return S
