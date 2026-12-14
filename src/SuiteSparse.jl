@@ -16,9 +16,8 @@ using SparseArrays
 # A SparseArrays that still ships the SuiteSparse wrappers keeps them, and this package
 # reexports its modules: a second copy would overwrite its methods of SparseArrays
 # functions, and a second `LibSuiteSparse` would define C struct types that the pointers of
-# its `CHOLMOD` do not match. The files in `src/solvers` are copies of SparseArrays', and
-# are loaded once SparseArrays no longer ships them. Everything that needs the GPL
-# libraries is in `src/solvers` and `test/solvers`.
+# its `CHOLMOD` do not match. Everything that needs the GPL libraries is in `src/solvers` and
+# `test/solvers`.
 @static if isdefined(SparseArrays, :LibSuiteSparse)
     const increment = SparseArrays.increment
     const increment! = SparseArrays.increment!

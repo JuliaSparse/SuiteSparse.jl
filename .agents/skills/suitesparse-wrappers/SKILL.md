@@ -32,8 +32,7 @@ script) and regenerate with `make` in the generator directory.
 
 1. Update SuiteSparse in Yggdrasil.
 2. Update the version here and regenerate.
-3. Run BumpStdlibs to update the SuiteSparse.jl version in Julia master, and the
-   SparseArrays.jl one while SparseArrays still ships its copy of the solvers.
+3. Run BumpStdlibs to update the SuiteSparse.jl version in Julia master.
 4. Update the relevant stdlibs in Julia to pull in the new releases.
 
 The bump cannot be tested here until nightly bundles the new jll, so its CI is expected to
