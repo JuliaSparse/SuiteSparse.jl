@@ -20,6 +20,7 @@ jobs:
           - 'nightly'
         os:
           - ubuntu-latest
+          - ubuntu-26.04-arm
           - macOS-latest
           - windows-latest
         arch:
