@@ -17,6 +17,9 @@ script) and regenerate with `make` in the generator directory.
 - The headers come from one pinned `SuiteSparse_jll` archive, never from the running
   Julia's copy, which is a fixed stdlib. They are platform independent, so one generated
   file serves every platform.
+- Clang.jl reads the headers with the LLVM of the running Julia, and can fail or change the
+  output with a newer one. The Makefile picks a Julia release that works; before moving to
+  another, check that it reproduces the committed output.
 - Keep the generator's SuiteSparse version in sync with the package's `SuiteSparse_jll`
   compat entry.
 - Headers are wrapped in the listed order, so a header comes before any header that
