@@ -21,10 +21,9 @@ const gpl_files = Set([
 const solver_names = r"\b(CHOLMOD|UMFPACK|SPQR|LibSuiteSparse|SuiteSparse_jll|UmfpackLU|QRSparse|libcholmod|libumfpack|libspqr|libsuitesparseconfig)\b"
 const sparse_factorization = r"\b(lu|qr|cholesky|ldlt|factorize)!?\(\s*(sparse|sprand|sprandn|spdiagm|spzeros|SparseMatrixCSC|SparseVector)\b"
 # `src/SuiteSparse.jl` is the one other file that loads the solvers and assigns them to the
-# names SparseArrays declares, or reexports those of a SparseArrays that still ships them,
-# and `src/orderings.jl` imports the BSD-licensed ordering routines (AMD, COLAMD) from
-# `LibSuiteSparse`.
-const allowed = r"^\s*(include\(\"LibSuiteSparse\.jl\"\)$|(using|import) \.LibSuiteSparse\b|const (LibSuiteSparse|UMFPACK|CHOLMOD|SPQR) = SparseArrays\.\3$|const SOLVERS = \(; UMFPACK, CHOLMOD, SPQR\)$|setglobal!\(SparseArrays, :LibSuiteSparse, LibSuiteSparse\)$|@static if !?isdefined\(SparseArrays, :LibSuiteSparse\)$)"
+# names SparseArrays declares, and `src/orderings.jl` imports the BSD-licensed ordering
+# routines (AMD, COLAMD) from `LibSuiteSparse`.
+const allowed = r"^\s*(include\(\"LibSuiteSparse\.jl\"\)$|(using|import) \.LibSuiteSparse\b|const SOLVERS = \(; UMFPACK, CHOLMOD, SPQR\)$|setglobal!\(SparseArrays, :LibSuiteSparse, LibSuiteSparse\)$)"
 const is_gha = something(tryparse(Bool, get(ENV, "GITHUB_ACTIONS", "false")), false)
 
 function files_to_check(repo)

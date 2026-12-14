@@ -36,11 +36,6 @@ jobs:
           version: ${{ matrix.version }}
           arch: ${{ matrix.arch }}
       - uses: julia-actions/cache@v3
-      # While Julia still bundles SuiteSparse as a stdlib, test this copy under another UUID.
-      - run: julia --color=yes .ci/test_and_change_uuid.jl
-      # SparseArrays `main` is ahead of the copy that nightly bundles
-      - run: julia --color=yes --project -e 'using Pkg; Pkg.add(url="https://github.com/JuliaSparse/SparseArrays.jl", rev="main")'
-        shell: bash
       - run: julia --color=yes .ci/check-gpl-usage.jl
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
