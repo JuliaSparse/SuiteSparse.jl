@@ -10,10 +10,12 @@ The wrappers lived in SparseArrays until v1.15, and SparseArrays loads this pack
 user sees them as part of it:
 
 - **No breakage.** The solvers give sparse `lu`, `cholesky`, `ldlt`, `qr` and `lq`, and the
-  `\`, `factorize`, `det` and `logdet` built on them, through internal hooks of SparseArrays
-  (`_lu_eltype`, `_factorindtype`, `_sparse_ldiv`, `_hermitian_ldiv` and the rest that the
-  sources import). `src/orderings.jl` gives `sparselu` AMD and COLAMD through its hooks
-  `_amd_order!` and `_colamd_order!`. A change to a hook needs a paired PR there.
+  `\`, `factorize`, `det` and `logdet` built on them. They add methods to four internal hooks
+  of SparseArrays: `_lu_eltype` and `_factorindtype`, and `_amd_order!` and `_colamd_order!`,
+  through which `src/orderings.jl` gives `sparselu` AMD and COLAMD. They also call the
+  internal helpers that the sources import. The header of SparseArrays' `src/solve.jl` lists
+  both: a change to one needs a paired PR there, so do not import another one when a public
+  function does the same.
 - **This package owns the names.** Its `__init__` assigns its modules to the globals
   SparseArrays declares for them.
 

@@ -16,8 +16,8 @@ using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC, _checkconvertible
 import .._check_workspace_aliasing
 import SparseArrays: nnz, _lu_eltype, _factorindtype
-using SparseArrays: _rdiv_factorization!, _sparse_ldiv, _convert_solution, _ldiv_eltype, FixedSparseCSC,
-    SparseSolveRHS, SparseRDivLHS, _factorization_ldiv, _factorization_rdiv
+using SparseArrays: _rdiv_factorization!, _sparse_ldiv, FixedSparseCSC, SparseSolveRHS, SparseRDivLHS,
+    _factorization_ldiv, _factorization_rdiv
 import ..StridedVecOrMatMaybeAdjOrTrans
 
 import Serialization: AbstractSerializer, deserialize, serialize
@@ -1357,7 +1357,10 @@ umfindices(S::SparseMatrixCSC{<:Any,<:UMFITypes}) = S
 umfindices(S::SparseMatrixCSC) = SparseMatrixCSC{eltype(S),Int}(S)
 function symherm_ldiv(A, B)
     S = umfindices(sparse(A))
-    return _convert_solution(_ldiv_eltype(S, B), _sparse_ldiv(identity, S, B, Val(false)))
+    X = _sparse_ldiv(identity, S, B, Val(false))
+    # in floating point, also where the structure of `S` gives an exact solution of rationals
+    isconcretetype(eltype(S)) && isconcretetype(eltype(B)) || return X
+    return convert(AbstractArray{float(typeof(one(eltype(S)) \ one(eltype(B))))}, X)
 end
 
 for TB in SymHermSolveRHS
