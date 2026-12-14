@@ -4,31 +4,23 @@ Guidance for agents and other contributors to SuiteSparse.jl, the Julia wrappers
 SuiteSparse for the matrices of SparseArrays: the GPL solvers CHOLMOD, UMFPACK and SPQR, and
 the BSD-licensed orderings AMD and COLAMD that SparseArrays' `sparselu` uses.
 
-## The move from SparseArrays
+## SparseArrays
 
-The wrappers are moving here from SparseArrays, which will stop shipping them. Until then:
+The wrappers lived in SparseArrays until v1.15, and SparseArrays loads this package, so a
+user sees them as part of it:
 
-- **No breakage.** Loading this package changes nothing a user can see. The solvers keep
-  every method SparseArrays gives them today: sparse `lu`, `cholesky`, `ldlt`, `qr`, `lq`,
-  and the `\`, `factorize`, `det` and `logdet` built on them, through the same internal
-  hooks of SparseArrays (`_lu_eltype`, `_factorindtype`, `_sparse_ldiv`,
-  `_hermitian_ldiv` and the rest that the sources import). `src/orderings.jl` gives
-  `sparselu` AMD and COLAMD through its hooks `_amd_order!` and `_colamd_order!`.
-- **SparseArrays' copy wins.** While SparseArrays defines `LibSuiteSparse`,
+- **No breakage.** The solvers give sparse `lu`, `cholesky`, `ldlt`, `qr` and `lq`, and the
+  `\`, `factorize`, `det` and `logdet` built on them, through internal hooks of SparseArrays
+  (`_lu_eltype`, `_factorindtype`, `_sparse_ldiv`, `_hermitian_ldiv` and the rest that the
+  sources import). `src/orderings.jl` gives `sparselu` AMD and COLAMD through its hooks
+  `_amd_order!` and `_colamd_order!`. A change to a hook needs a paired PR there.
+- **This package owns the names.** Its `__init__` assigns its modules and index helpers to
+  the globals SparseArrays declares for them.
+- **An older SparseArrays keeps its copy.** While SparseArrays defines `LibSuiteSparse`,
   `src/SuiteSparse.jl` reexports its `LibSuiteSparse`, `UMFPACK`, `CHOLMOD` and `SPQR`
   instead of including the files here. A second copy would overwrite SparseArrays'
   methods, and a second `LibSuiteSparse` would define C struct types that its pointers do
-  not match.
-- **SparseArrays loads this package.** Once SparseArrays has dropped its copy, loading it
-  loads this package, whose `__init__` assigns its modules and index helpers to the globals
-  SparseArrays declares for them.
-- **The files are copies.** `src/solvers/`, `test/solvers/`, `test/testhelpers.jl`,
-  `test/SparseTestHelpers.jl`, `gen/`, `docs/src/index.md` and `.agents/skills/` come from
-  SparseArrays `main`. Change them there, then run
-  `julia .ci/sync_from_sparsearrays.jl path/to/SparseArrays.jl`, review the diff, and name
-  the SparseArrays commit in the commit message. The script imports the helpers of
-  `src/common.jl` from this package and the solver modules in the tests from
-  `SuiteSparse`; when it reports a rule that no longer matches, adapt the rule.
+  not match. This goes once Julia ships a SparseArrays without them.
 
 ## The GPL boundary
 
@@ -51,7 +43,7 @@ julia .ci/check-gpl-usage.jl
 ```
 
 On a nightly whose SparseArrays ships the solvers, the tests run SparseArrays' copies. To
-run the copies here, `Pkg.develop` a SparseArrays without them first; CI has a job for that.
+run the solvers here, `Pkg.develop` SparseArrays `main` first, as CI does.
 
 ## Skills
 
