@@ -30,7 +30,8 @@ const is_gha = something(tryparse(Bool, get(ENV, "GITHUB_ACTIONS", "false")), fa
 function files_to_check(repo)
     paths = String[]
     for root in roots, (dir, _, names) in walkdir(joinpath(repo, root)), name in names
-        path = relpath(joinpath(dir, name), repo)
+        # `gpl_files` separates with `/`, as Windows paths do not
+        path = join(splitpath(relpath(joinpath(dir, name), repo)), '/')
         endswith(name, ".jl") && !(path in gpl_files) && push!(paths, path)
     end
     return sort!(paths)
