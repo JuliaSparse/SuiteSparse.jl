@@ -44,6 +44,26 @@ end
 end
 
 @static if COMPREHENSIVE
+@testset "sparselu's orderings initialize SuiteSparse before their first C call" begin
+    # AMD and COLAMD allocate through SuiteSparse_config, which uses the C library's
+    # `malloc` and `free` until it is initialized. The matrix is large enough to be ordered.
+    for ordering in (:amd, :colamd)
+        script = """
+            using LinearAlgebra
+            using SparseArrays: sparselu
+            A = sparse(SymTridiagonal(fill(4.0, 50), fill(1.0, 49)))
+            b = collect(1.0:50)
+            @test sparselu(A; ordering = $(repr(ordering))) \\ b ≈ Matrix(A) \\ b
+            L = SuiteSparse.LibSuiteSparse
+            @test L.SuiteSparse_config_malloc_func_get() != cglobal(:malloc)
+            @test L.SuiteSparse_config_free_func_get() != cglobal(:free)
+            """
+        @test passes(testprocess(script))
+    end
+end
+end
+
+@static if COMPREHENSIVE
 @testset "the package image holds native code for `show` and `\\`" begin
     script = """
         using LinearAlgebra
