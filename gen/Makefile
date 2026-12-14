@@ -1,7 +1,8 @@
 VER=7.14.0
 JLL_BUILD=1
 SHA256=86e119fd0354cbd22d204f7ce937240cf3c54f0e87834bbb0b01c41245983f12
-JULIA ?= julia
+# Clang.jl fails with the LLVM 23 of Julia v1.14 (JuliaInterop/Clang.jl#582)
+JULIA ?= julia +1.13
 
 SOURCE_DIR=SuiteSparse-$(VER)+$(JLL_BUILD)
 ARCHIVE=$(SOURCE_DIR).x86_64-linux-gnu.tar.gz
