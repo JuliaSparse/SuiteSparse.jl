@@ -10,7 +10,9 @@ using LinearAlgebra:
 using SparseArrays: nnz, sparse, SparseMatrixCSC
 using SuiteSparse: UMFPACK, increment!
 using SuiteSparse
-include("../testhelpers.jl")
+isdefined(Main, :SparseTestHelpers) || Base.include(Main, joinpath(@__DIR__, "testhelpers.jl"))
+using Main.SparseTestHelpers
+Base.Experimental.@compiler_options optimize=0
 
 function umfpack_report(l::UMFPACK.UmfpackLU)
     UMFPACK.umfpack_report_numeric(l, 0)

@@ -1,33 +1,37 @@
 #!/usr/bin/env julia
 # This file is a part of Julia. License is MIT: https://julialang.org/license
 
-# Everything that needs the GPL SuiteSparse libraries lives in `src/solvers/` and
-# `test/solvers/`, so the rest, the BSD-licensed orderings AMD and COLAMD, builds and
-# passes its tests without GPL libraries (see AGENTS.md). This lint fails when any other
-# Julia file under `src/` or `test/` names a solver module, a solver factorization type or
-# a SuiteSparse library, or factorizes a sparse literal. It cannot see a factorization of a sparse variable,
-# so it is a backstop for review, not a replacement.
+# The files that need the GPL SuiteSparse libraries are listed in `gpl_files`, and are
+# included or run only under `Base.USE_GPL_LIBS`, so the rest, the BSD-licensed orderings
+# AMD and COLAMD, builds and passes its tests without GPL libraries (see AGENTS.md). This
+# lint fails when any other Julia file under `src/` or `test/` names a solver module, a
+# solver factorization type or a SuiteSparse library, or factorizes a sparse literal, and
+# when a listed file is missing. It cannot see a factorization of a sparse variable, so it
+# is a backstop for review, not a replacement.
 
 const roots = ("src", "test")
-const solver_dir = "solvers"
+# `LibSuiteSparse` binds every library, GPL or not, and loads one only when it is called
+const gpl_files = Set([
+    "src/LibSuiteSparse.jl", "src/wrappers.jl", "src/umfpack.jl", "src/cholmod.jl",
+    "src/spqr.jl", "src/precompile.jl",
+    "test/cholmod.jl", "test/cholmod_lifetime.jl", "test/umfpack.jl", "test/spqr.jl",
+    "test/solvers.jl", "test/threads.jl", "test/threads_child.jl", "test/testprocess.jl",
+    "test/issues.jl",
+])
 const solver_names = r"\b(CHOLMOD|UMFPACK|SPQR|LibSuiteSparse|SuiteSparse_jll|UmfpackLU|QRSparse|libcholmod|libumfpack|libspqr|libsuitesparseconfig)\b"
 const sparse_factorization = r"\b(lu|qr|cholesky|ldlt|factorize)!?\(\s*(sparse|sprand|sprandn|spdiagm|spzeros|SparseMatrixCSC|SparseVector)\b"
-# `src/SuiteSparse.jl` is the one place outside `src/solvers/` that loads the solvers and
-# assigns them to the names SparseArrays declares, or reexports those of a SparseArrays that
-# still ships them, and `src/orderings.jl` imports the BSD-licensed ordering routines (AMD,
-# COLAMD) from them.
-const allowed = r"^\s*(include\(\"solvers/|(using|import) \.LibSuiteSparse\b|const (LibSuiteSparse|UMFPACK|CHOLMOD|SPQR) = SparseArrays\.\3$|setglobal!\(SparseArrays, :(LibSuiteSparse|UMFPACK|CHOLMOD|SPQR), \4\)$|@static if isdefined\(SparseArrays, :LibSuiteSparse\)$)"
-
+# `src/SuiteSparse.jl` is the one other file that loads the solvers and assigns them to the
+# names SparseArrays declares, or reexports those of a SparseArrays that still ships them,
+# and `src/orderings.jl` imports the BSD-licensed ordering routines (AMD, COLAMD) from
+# `LibSuiteSparse`.
+const allowed = r"^\s*(include\(\"LibSuiteSparse\.jl\"\)$|(using|import) \.LibSuiteSparse\b|const (LibSuiteSparse|UMFPACK|CHOLMOD|SPQR) = SparseArrays\.\3$|const SOLVERS = \(; UMFPACK, CHOLMOD, SPQR\)$|setglobal!\(SparseArrays, :LibSuiteSparse, LibSuiteSparse\)$|@static if !?isdefined\(SparseArrays, :LibSuiteSparse\)$)"
 const is_gha = something(tryparse(Bool, get(ENV, "GITHUB_ACTIONS", "false")), false)
 
 function files_to_check(repo)
     paths = String[]
-    for root in roots, (dir, _, names) in walkdir(joinpath(repo, root))
-        rel = relpath(dir, joinpath(repo, root))
-        (rel == solver_dir || startswith(rel, solver_dir * "/")) && continue
-        for name in names
-            endswith(name, ".jl") && push!(paths, relpath(joinpath(dir, name), repo))
-        end
+    for root in roots, (dir, _, names) in walkdir(joinpath(repo, root)), name in names
+        path = relpath(joinpath(dir, name), repo)
+        endswith(name, ".jl") && !(path in gpl_files) && push!(paths, path)
     end
     return sort!(paths)
 end
@@ -51,9 +55,16 @@ end
 function check_gpl_usage()
     repo = dirname(@__DIR__)
     nerrors = 0
+    for path in sort!(collect(gpl_files))
+        isfile(joinpath(repo, path)) && continue
+        nerrors += 1
+        msg = "$path is listed in `gpl_files` but does not exist"
+        println(stderr, msg)
+        is_gha && println(stdout, "::error title=GPL usage check::", msg)
+    end
     for path in files_to_check(repo), (lineno, text) in check_file(repo, path)
         nerrors += 1
-        msg = "`$text` outside $solver_dir/; solver code and tests belong in src/$solver_dir/ and test/$solver_dir/"
+        msg = "`$text` in a file not listed in `gpl_files` of .ci/check-gpl-usage.jl"
         println(stderr, "$path:$lineno -- $msg")
         is_gha && println(stdout, "::error title=GPL usage check,file=", path, ",line=", lineno, "::", msg)
     end
