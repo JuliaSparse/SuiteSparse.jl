@@ -248,7 +248,7 @@ Base.similar(w::UmfpackWS) = UmfpackWS(similar(w.Wi), similar(w.W))
     UMFPACK.UmfpackLU{Tv,Ti} <: Factorization{Tv}
 
 The LU factorization of a sparse matrix computed by UMFPACK, returned by
-[`lu`](@ref SparseArrays.UMFPACK.lu). `Tv` is `Float64` or `ComplexF64`, and `Ti` is
+[`lu`](@ref UMFPACK.lu). `Tv` is `Float64` or `ComplexF64`, and `Ti` is
 `Int32` or `Int64` (only `Int32` on 32-bit systems). `F` holds a zero-based copy of the
 factorized matrix together with UMFPACK's opaque symbolic and numeric objects, which are
 released by finalizers.
@@ -267,11 +267,11 @@ The factors are copied out of UMFPACK on each property access:
 They satisfy `F.L * F.U == (F.Rs .* A)[F.p, F.q]`.
 
 `F` supports `\\`, `ldiv!`, [`det`](@ref), `logabsdet`, [`issuccess`](@ref), `nnz`,
-`adjoint`, `transpose`, [`UMFPACK.rcond`](@ref SparseArrays.UMFPACK.rcond) and
+`adjoint`, `transpose`, [`UMFPACK.rcond`](@ref SuiteSparse.UMFPACK.rcond) and
 refactorization with `lu!`. A serialized `UmfpackLU` carries the matrix rather than the
 factors, which are recomputed on first use after deserialization.
 
-`ldiv!` takes an optional [`UMFPACK.UmfpackWS`](@ref SparseArrays.UMFPACK.UmfpackWS) to
+`ldiv!` takes an optional [`UMFPACK.UmfpackWS`](@ref SuiteSparse.UMFPACK.UmfpackWS) to
 avoid allocating. Solves (`\\` or `ldiv!`, with `F`, `F'` or `transpose(F)`), `det`,
 `logabsdet` and the factor properties only read `F` and take no lock, so several tasks can
 use one `F` at the same time, provided that none of them refactorizes it with `lu!`
@@ -406,8 +406,8 @@ disable iterative refinement), but can be changed by passing a vector of length 
 For example to reenable iterative refinement:
 
 ```julia
-control = SparseArrays.UMFPACK.get_umfpack_control(Float64, Int64)  # the defaults for a Float64 matrix
-control[SparseArrays.UMFPACK.JL_UMFPACK_IRSTEP] = 2.0  # UMFPACK's default number of refinement steps
+control = SuiteSparse.UMFPACK.get_umfpack_control(Float64, Int64)  # the defaults for a Float64 matrix
+control[SuiteSparse.UMFPACK.JL_UMFPACK_IRSTEP] = 2.0  # UMFPACK's default number of refinement steps
 F = lu(A; control)
 x = F \\ b   # solves with iterative refinement
 ```
@@ -434,7 +434,7 @@ The relation between `F` and `A` is
 - `ldiv!`
 
 `ldiv!(x, F, b)` allocates scratch space on each call. To solve repeatedly without
-allocating, create a [`UMFPACK.UmfpackWS`](@ref SparseArrays.UMFPACK.UmfpackWS) once and
+allocating, create a [`UMFPACK.UmfpackWS`](@ref SuiteSparse.UMFPACK.UmfpackWS) once and
 pass it as `ldiv!(x, F, b; workspace)`. A workspace can be reused, but not by two calls at
 once.
 
@@ -1094,7 +1094,7 @@ This is much cheaper than a norm-based estimate such as `cond(A, 1)`, but also
 much cruder, and it describes the matrix UMFPACK actually factorized rather
 than `A` itself. UMFPACK scales the rows of `A` before factorizing by default
 (see `F.Rs`), so for instance every diagonal matrix reports `1`. Unlike the
-Cholesky-based [`CHOLMOD.rcond`](@ref SparseArrays.CHOLMOD.rcond), the value
+Cholesky-based [`CHOLMOD.rcond`](@ref SuiteSparse.CHOLMOD.rcond), the value
 is neither an upper nor a lower bound on `1 / cond(A, 2)`. Use it to detect a
 singular or badly pivoted factorization, not to measure conditioning.
 
@@ -1104,13 +1104,13 @@ Returns `0` if the matrix is singular, and `1` if the matrix is 1-by-1.
 ```jldoctest
 julia> F = lu(sparse([1.0 3.0; 0.0 1.0]));
 
-julia> SparseArrays.UMFPACK.rcond(F)
+julia> SuiteSparse.UMFPACK.rcond(F)
 0.25
 
 julia> minimum(abs, diag(F.U)) / maximum(abs, diag(F.U))
 0.25
 
-julia> SparseArrays.UMFPACK.rcond(lu(sparse([1.0 2.0; 0.0 0.0]); check=false))
+julia> SuiteSparse.UMFPACK.rcond(lu(sparse([1.0 2.0; 0.0 0.0]); check=false))
 0.0
 ```
 """
