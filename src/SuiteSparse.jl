@@ -34,10 +34,6 @@ end
 # SparseArrays declares these names for the code that reaches them through it. They are
 # assigned here, so that they are there for the `__init__` of a package loaded later.
 function __init__()
-    setglobal!(SparseArrays, :increment, increment)
-    setglobal!(SparseArrays, :increment!, increment!)
-    setglobal!(SparseArrays, :decrement, decrement)
-    setglobal!(SparseArrays, :decrement!, decrement!)
     setglobal!(SparseArrays, :LibSuiteSparse, LibSuiteSparse)
     for (name, mod) in pairs(SOLVERS)
         setglobal!(SparseArrays, name, mod)

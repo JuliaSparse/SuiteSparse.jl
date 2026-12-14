@@ -14,8 +14,8 @@ user sees them as part of it:
   (`_lu_eltype`, `_factorindtype`, `_sparse_ldiv`, `_hermitian_ldiv` and the rest that the
   sources import). `src/orderings.jl` gives `sparselu` AMD and COLAMD through its hooks
   `_amd_order!` and `_colamd_order!`. A change to a hook needs a paired PR there.
-- **This package owns the names.** Its `__init__` assigns its modules and index helpers to
-  the globals SparseArrays declares for them.
+- **This package owns the names.** Its `__init__` assigns its modules to the globals
+  SparseArrays declares for them.
 
 ## The GPL boundary
 
