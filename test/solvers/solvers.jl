@@ -172,6 +172,12 @@ end
         @test mismatch(F \ B, D \ Bd; approx=true, Ti=Int) === nothing
         @test mismatch(F' \ view(B, :, 2), D' \ Bd[:, 2]; approx=true, Ti=Int) === nothing
         @test mismatch(copy(B') / F, Bd' / D; approx=true, Ti=Int) === nothing
+        @test mismatch(B[:, 1]' / F, Bd[:, 1:1]' / D; approx=true, Ti=Int) === nothing
+    end
+    # a factorization of a matrix that is not symmetric, and its adjoint and transpose
+    N = sparse([4.0 1 0; 2 4 1; 0 3 4])
+    for op in (identity, adjoint, transpose)
+        @test mismatch(copy(B') / op(lu(N)), Bd' / op(Matrix(N)); approx=true, Ti=Int) === nothing
     end
     @static if COMPREHENSIVE
     @inferred lu(S) \ B
