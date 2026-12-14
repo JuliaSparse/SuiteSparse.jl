@@ -10,3 +10,4 @@ SuiteSparse = {path = ".."}
 
 [compat]
 Documenter = "1"
+LinearAlgebra = "<0.0.1, 1"
