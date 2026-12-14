@@ -8,7 +8,9 @@ using SuiteSparse.CHOLMOD
 using LinearAlgebra: I, istril, istriu, lq, norm, qr, rank, rmul!, lmul!, ldiv!, mul!, factorize, Adjoint, Transpose, ColumnNorm, RowMaximum, NoPivot
 using SparseArrays: SparseArrays, sparse, spzeros, SparseMatrixCSC, nnz, nonzeros
 using SuiteSparse
-include("../testhelpers.jl")
+isdefined(Main, :SparseTestHelpers) || Base.include(Main, joinpath(@__DIR__, "testhelpers.jl"))
+using Main.SparseTestHelpers
+Base.Experimental.@compiler_options optimize=0
 
 
 const m, n = 100, 10

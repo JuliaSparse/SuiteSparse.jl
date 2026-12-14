@@ -24,14 +24,15 @@ user sees them as part of it:
 
 ## The GPL boundary
 
-Everything that depends on the GPL libraries lives in `src/solvers/` and `test/solvers/`,
-as it did in SparseArrays. `Base.USE_GPL_LIBS` is checked once per tree, with `@static`:
-where `src/SuiteSparse.jl` includes the solvers and where `test/runtests.jl` lists their
-suites. `LibSuiteSparse` binds every library, and loads one only when it is called; the
-one import from it outside `src/solvers/` is that of AMD and COLAMD, which every build
-ships, into `src/orderings.jl`. Their tests, `test/orderings.jl`, pass on a build without
-GPL libraries. `.ci/check-gpl-usage.jl` enforces this, but cannot see a factorization of a
-sparse variable.
+The files that depend on the GPL libraries are listed in `.ci/check-gpl-usage.jl`:
+`LibSuiteSparse.jl`, its `wrappers.jl`, and the solvers and their tests. A new solver file
+goes on that list. `Base.USE_GPL_LIBS` is checked once per tree, with `@static`: where
+`src/SuiteSparse.jl` includes or reexports the solvers and where `test/runtests.jl` lists
+their suites. `LibSuiteSparse` binds every library, and loads one only when it is called;
+the one import from it outside the listed files is that of AMD and COLAMD, which every
+build ships, into `src/orderings.jl`. Their tests, `test/orderings.jl`, pass on a build
+without GPL libraries. The lint fails when another file names a solver or factorizes a
+sparse literal, but cannot see a factorization of a sparse variable.
 
 ## Commands
 
@@ -53,13 +54,13 @@ run the solvers here, `Pkg.develop` SparseArrays `main` first, as CI does.
   UMFPACK solve writes its statistics to the workspace's `info`, never `F.info`; a
   lock-free CHOLMOD solve passes no `Bset`. Library handles belong to `LibSuiteSparse`.
 - [`suitesparse-wrappers`](.agents/skills/suitesparse-wrappers/SKILL.md): regenerating
-  `src/solvers/wrappers.jl`, and upgrading SuiteSparse, Clang.jl or JuliaFormatter.
+  `src/wrappers.jl`, and upgrading SuiteSparse, Clang.jl or JuliaFormatter.
 
 ## Tests
 
 SuiteSparse selects the C entry point by index type. Standard mode tests the build's
 `Int`, and the 32-bit CI job reaches the other entry points; comprehensive mode tests both
-index types and runs `solvers/issues.jl`. Single-precision tests need well-conditioned
+index types and runs `test/issues.jl`. Single-precision tests need well-conditioned
 inputs. Explicit `GC.gc()` calls belong only in the isolated lifetime tests, where they
 exercise finalization and rooting. Windows hangs have historically been CHOLMOD threading
 under GitHub Actions.

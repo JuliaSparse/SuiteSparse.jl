@@ -13,7 +13,9 @@ using SparseArrays
 using SparseArrays: getcolptr
 using SuiteSparse.LibSuiteSparse
 using SuiteSparse
-include("../testhelpers.jl")
+isdefined(Main, :SparseTestHelpers) || Base.include(Main, joinpath(@__DIR__, "testhelpers.jl"))
+using Main.SparseTestHelpers
+Base.Experimental.@compiler_options optimize=0
 
 # CHOLMOD tests
 Ti, Tv = only(core_itypes), Float64
@@ -569,7 +571,9 @@ using SparseArrays: getcolptr
 using SuiteSparse.LibSuiteSparse
 using SuiteSparse.LibSuiteSparse: cholmod_l_allocate_sparse, cholmod_allocate_sparse
 using SuiteSparse
-include("../testhelpers.jl")
+isdefined(Main, :SparseTestHelpers) || Base.include(Main, joinpath(@__DIR__, "testhelpers.jl"))
+using Main.SparseTestHelpers
+Base.Experimental.@compiler_options optimize=0
 
 # CHOLMOD tests
 Ti, Tv = only(core_itypes), Float64

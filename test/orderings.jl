@@ -10,7 +10,9 @@ using SparseArrays: sparselu, SparseLU, getcolptr
 using LinearAlgebra
 using Random
 using SuiteSparse
-include("testhelpers.jl")
+isdefined(Main, :SparseTestHelpers) || Base.include(Main, joinpath(@__DIR__, "testhelpers.jl"))
+using Main.SparseTestHelpers
+Base.Experimental.@compiler_options optimize=0
 
 @testset "sparselu: AMD and COLAMD reduce fill" begin
     # an arrow pointing the wrong way fills in completely in its natural order, and AMD,

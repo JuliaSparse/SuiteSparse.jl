@@ -12,7 +12,9 @@ using SuiteSparse.LibSuiteSparse: cholmod_l_allocate_sparse, cholmod_allocate_sp
 using LinearAlgebra: I, cholesky, diag, ldiv!, ldlt, qr, Symmetric
 using Random
 using SuiteSparse
-include("../testhelpers.jl")
+isdefined(Main, :SparseTestHelpers) || Base.include(Main, joinpath(@__DIR__, "testhelpers.jl"))
+using Main.SparseTestHelpers
+Base.Experimental.@compiler_options optimize=0
 
 # Run in a fresh process: intentional collections exercise finalization and rooting.
 # The constructors must free the pointer before throwing, so the Common's

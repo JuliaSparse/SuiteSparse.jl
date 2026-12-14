@@ -2,7 +2,9 @@
 
 module SparseProcessTests
 using Test, SparseArrays, SuiteSparse, LinearAlgebra, Serialization
-include("../testhelpers.jl")
+isdefined(Main, :SparseTestHelpers) || Base.include(Main, joinpath(@__DIR__, "testhelpers.jl"))
+using Main.SparseTestHelpers
+Base.Experimental.@compiler_options optimize=0
 
 include("testprocess.jl")
 

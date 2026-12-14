@@ -7,7 +7,9 @@ using SuiteSparse: CHOLMOD, UMFPACK
 using LinearAlgebra
 using Serialization
 using SuiteSparse
-include("../testhelpers.jl")
+isdefined(Main, :SparseTestHelpers) || Base.include(Main, joinpath(@__DIR__, "testhelpers.jl"))
+using Main.SparseTestHelpers
+Base.Experimental.@compiler_options optimize=0
 
 @testset "Issue #9915, $Tv" for Tv in (Float32, Float64)
     sparseI = sparse(Tv(1.0)I, 2, 2)
