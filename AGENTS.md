@@ -19,6 +19,9 @@ The wrappers are moving here from SparseArrays, which will stop shipping them. U
   instead of including the files here. A second copy would overwrite SparseArrays'
   methods, and a second `LibSuiteSparse` would define C struct types that its pointers do
   not match.
+- **SparseArrays loads this package.** Once SparseArrays has dropped its copy, loading it
+  loads this package, whose `__init__` assigns its modules and index helpers to the globals
+  SparseArrays declares for them.
 - **The files are copies.** `src/solvers/`, `test/solvers/`, `test/testhelpers.jl`,
   `test/SparseTestHelpers.jl`, `gen/`, `docs/src/index.md` and `.agents/skills/` come from
   SparseArrays `main`. Change them there, then run
