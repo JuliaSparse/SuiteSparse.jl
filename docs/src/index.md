@@ -7,10 +7,10 @@ DocTestSetup = :(using SparseArrays, SuiteSparse, LinearAlgebra)
 SuiteSparse.jl wraps the CHOLMOD, UMFPACK and SPQR libraries of
 [SuiteSparse](https://github.com/DrTimothyAldenDavis/SuiteSparse), which are licensed under
 the GPL, for the sparse matrices of SparseArrays. They give the sparse `lu`, `cholesky`,
-`ldlt`, `qr` and `lq`, and the `\` and `factorize` built on them. While SparseArrays ships
-its own copy of these solvers, this package reexports SparseArrays' modules, so loading it
-changes nothing. Julia built with `USE_GPL_LIBS=0` leaves them out, and with them
-everything on this page.
+`ldlt`, `qr` and `lq`, and the `\` and `factorize` built on them. SparseArrays loads this
+package, so these need only `using SparseArrays`; load SuiteSparse.jl to use its modules by
+name. Julia built with `USE_GPL_LIBS=0` leaves the solvers out, and with them everything on
+this page.
 
 ## [Solving linear systems](@id man-sparse-solving)
 
@@ -211,6 +211,10 @@ DocTestSetup = nothing
 ```
 
 ## [Sparse Linear Solvers API](@id stdlib-sparse-solvers-api)
+
+```@docs
+SuiteSparse
+```
 
 ### CHOLMOD
 

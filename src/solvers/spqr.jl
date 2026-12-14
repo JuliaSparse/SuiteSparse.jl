@@ -147,7 +147,7 @@ Base.convert(::Type{AbstractQ{T}}, Q::QRSparseQ) where {T} = QRSparseQ{T}(Q)
     SPQR.QRSparse{Tv,Ti} <: Factorization{Tv}
 
 The QR factorization of a sparse matrix computed by SPQR, returned by
-[`qr`](@ref SparseArrays.SPQR.qr). SPQR's output is copied into Julia arrays, so `F` holds
+[`qr`](@ref SPQR.qr). SPQR's output is copied into Julia arrays, so `F` holds
 no memory owned by the C library. `Ti` is `Int32` or `Int64` (only `Int32` on 32-bit
 systems); see `qr` for the element types.
 
@@ -164,7 +164,7 @@ columns enter the product.
 `F` supports `\\` and `ldiv!` for least squares and minimum-norm solutions, `rank`, `copy`,
 and `F'`, which is the LQ factorization
 `AdjointQRSparse` of `A'`. `ldiv!`, with `F`
-or `F'`, takes an optional [`SPQR.SpqrWS`](@ref SparseArrays.SPQR.SpqrWS) to avoid
+or `F'`, takes an optional [`SPQR.SpqrWS`](@ref SuiteSparse.SPQR.SpqrWS) to avoid
 allocating. `F` is never modified once `qr` has returned and a solve only reads it, so
 several tasks can solve with one `F` at the same time.
 
@@ -302,9 +302,9 @@ julia> A = sparse([1,2,3,4], [1,1,2,2], [1.0,1.0,1.0,1.0])
   ⋅   1.0
 
 julia> qr(A)
-SparseArrays.SPQR.QRSparse{Float64, Int64}
+SuiteSparse.SPQR.QRSparse{Float64, Int64}
 Q factor:
-4×4 SparseArrays.SPQR.QRSparseQ{Float64, Int64}:
+4×4 SuiteSparse.SPQR.QRSparseQ{Float64, Int64}:
  -0.707107   0.0        0.0       -0.707107
   0.0       -0.707107  -0.707107   0.0
   0.0       -0.707107   0.707107   0.0
@@ -569,7 +569,7 @@ end
     rank(F::QRSparse{Tv,Ti}) -> Ti
 
 Return the numerical rank of the matrix that `F` factorizes, as SPQR found it with the
-`tol` given to [`qr`](@ref SparseArrays.SPQR.qr).
+`tol` given to [`qr`](@ref SPQR.qr).
 
 # Examples
 ```jldoctest
@@ -586,7 +586,7 @@ LinearAlgebra.rank(F::QRSparse) = reduce(max, view(getrowval(F.R), 1:nnz(F.R)), 
 
 Return the numerical rank of `S`, computed as `rank(qr(S; tol))`. A column whose norm
 falls to `tol` or below during the factorization is treated as zero; see
-[`qr`](@ref SparseArrays.SPQR.qr) for the default.
+[`qr`](@ref SPQR.qr) for the default.
 """
 LinearAlgebra.rank(S::SparseMatrixCSC; tol=_default_tol(S)) = rank(qr(S; tol))
 LinearAlgebra.rank(S::FixedSparseCSC; tol=_default_tol(S)) = rank(qr(S; tol))
@@ -600,8 +600,8 @@ LinearAlgebra.rank(S::FixedSparseCSC; tol=_default_tol(S)) = rank(qr(S; tol))
 """
     SPQR.AdjointQRSparse{Tv}
 
-The LQ factorization of a sparse matrix, returned by [`lq`](@ref SparseArrays.SPQR.lq)
-and by the adjoint of a [`QRSparse`](@ref SparseArrays.SPQR.QRSparse). It is an alias for
+The LQ factorization of a sparse matrix, returned by [`lq`](@ref SPQR.lq)
+and by the adjoint of a [`QRSparse`](@ref SuiteSparse.SPQR.QRSparse). It is an alias for
 `AdjointFactorization{Tv,<:QRSparse{Tv}}`, a lazy wrapper that shares the data of the QR
 factorization `F'` of `A'`.
 
@@ -620,7 +620,7 @@ const AdjointQRSparse{Tv} = AdjointFactorization{Tv,<:QRSparse{Tv}}
     lq(A::SparseMatrixCSC; tol=_default_tol(A'), ordering=ORDERING_DEFAULT) -> AdjointQRSparse
 
 Compute the LQ factorization of a sparse matrix `A` as the adjoint of the sparse QR
-factorization of `A'`, that is `qr(A')'`, using SPQR. See [`qr`](@ref SparseArrays.SPQR.qr)
+factorization of `A'`, that is `qr(A')'`, using SPQR. See [`qr`](@ref SPQR.qr)
 for the keyword arguments and the sparse `Q`.
 
 The factorization `F` satisfies `A[F.prow, F.pcol] == F.L * F.Q`, where `F.L` is a lower
@@ -755,7 +755,7 @@ end
 Solve the least squares problem ``\\min\\|Ax - b\\|^2`` or the linear system of equations
 ``Ax=b`` when `F` is the sparse QR factorization of ``A``. A basic solution is returned
 when the problem is underdetermined; `A \\ b` and `factorize(A) \\ b` instead return the
-minimum-norm solution through [`lq`](@ref SparseArrays.SPQR.lq), as for dense matrices.
+minimum-norm solution through [`lq`](@ref SPQR.lq), as for dense matrices.
 
 # Examples
 ```jldoctest

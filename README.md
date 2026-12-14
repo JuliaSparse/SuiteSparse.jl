@@ -1,8 +1,11 @@
 # SuiteSparse
 
-| **Build Status** |
-|:----------------:|
-| [![][ci-img]][ci-url] [![][codecov-img]][codecov-url] |
+| **Documentation** | **Build Status** |
+|:-----------------:|:----------------:|
+| [![][docs-img]][docs-url] | [![][ci-img]][ci-url] [![][codecov-img]][codecov-url] |
+
+[docs-img]: https://img.shields.io/badge/docs-blue.svg
+[docs-url]: https://suitesparse.juliasparse.org/dev/
 
 [ci-img]: https://github.com/JuliaSparse/SuiteSparse.jl/actions/workflows/ci.yml/badge.svg?branch=master
 [ci-url]: https://github.com/JuliaSparse/SuiteSparse.jl/actions/workflows/ci.yml
@@ -29,9 +32,9 @@ cholesky(A)  # CHOLMOD.Factor
 qr(A)        # SPQR.QRSparse
 ```
 
-These solvers are moving here from SparseArrays. While the SparseArrays of a Julia version
-still ships them, this package reexports SparseArrays' modules, so loading it changes
-nothing.
+SparseArrays loads this package, so `lu`, `cholesky`, `qr` and `\` need only
+`using SparseArrays`; load SuiteSparse.jl to use its modules by name. The SparseArrays of
+Julia 1.14 and earlier ships the solvers itself.
 
 The solvers are built only when Julia is built with GPL libraries (`Base.USE_GPL_LIBS`).
 

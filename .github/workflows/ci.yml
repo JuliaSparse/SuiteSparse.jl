@@ -50,3 +50,21 @@ jobs:
       - uses: codecov/codecov-action@v4
         with:
           files: lcov.info
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: julia-actions/setup-julia@v2
+        with:
+          version: 'nightly'
+      - uses: julia-actions/cache@v2
+      - run: julia --project=docs --color=yes -e 'using Pkg; Pkg.instantiate()'
+      - run: julia --project=docs --color=yes docs/make.jl
+        env:
+          DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}

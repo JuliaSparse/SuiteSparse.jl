@@ -291,7 +291,7 @@ a symmetric or Hermitian matrix is stored; a plain `SparseMatrixCSC` that is Her
 stored as one triangle. `sparse(S)` copies back to a `SparseMatrixCSC`, wrapped in
 `Symmetric` or `Hermitian` when only a triangle is stored, so it is not type stable.
 `Sparse(F)` returns the `L` (or `LD`) factor of a
-[`CHOLMOD.Factor`](@ref SparseArrays.CHOLMOD.Factor) `F`.
+[`CHOLMOD.Factor`](@ref SuiteSparse.CHOLMOD.Factor) `F`.
 
 The memory is released by a finalizer. The pointer is null after deserialization, and
 using such an object throws an `ArgumentError`.
@@ -372,8 +372,8 @@ end
     CHOLMOD.Factor{Tv,Ti} <: Factorization{Tv}
 
 The Cholesky (`LL'`) or `LDL'` factorization of a sparse symmetric or Hermitian matrix,
-returned by [`cholesky`](@ref SparseArrays.CHOLMOD.cholesky) and
-[`ldlt`](@ref SparseArrays.CHOLMOD.ldlt). It wraps a pointer to a `cholmod_factor` struct,
+returned by [`cholesky`](@ref CHOLMOD.cholesky) and
+[`ldlt`](@ref CHOLMOD.ldlt). It wraps a pointer to a `cholmod_factor` struct,
 which holds the symbolic analysis, the fill-reducing permutation and the numeric factor.
 `Tv` is `Float64`, `Float32`, `ComplexF64` or `ComplexF32`, and `Ti` is `Int32` or `Int64`
 (only `Int32` on 32-bit systems).
@@ -395,15 +395,15 @@ a solve. Only `sparse(F.L)`, and for `ldlt` `sparse(F.LD)` (the unit `L` with `D
 diagonal), can be materialized. `sparse(F)` reconstructs the factorized matrix.
 
 `F` supports `\\`, `/`, `ldiv!`, [`det`](@ref), [`logdet`](@ref), `logabsdet`, [`diag`](@ref),
-[`issuccess`](@ref), `nnz`, `copy`, [`CHOLMOD.rcond`](@ref SparseArrays.CHOLMOD.rcond),
-refactorization with [`cholesky!`](@ref SparseArrays.CHOLMOD.cholesky!) and `ldlt!`, and
-the low-rank modifications [`lowrankdowndate`](@ref SparseArrays.CHOLMOD.lowrankdowndate)
+[`issuccess`](@ref), `nnz`, `copy`, [`CHOLMOD.rcond`](@ref SuiteSparse.CHOLMOD.rcond),
+refactorization with [`cholesky!`](@ref CHOLMOD.cholesky!) and `ldlt!`, and
+the low-rank modifications [`lowrankdowndate`](@ref CHOLMOD.lowrankdowndate)
 and `lowrankupdate`. `copy(F)` and `deepcopy(F)` return an independent factorization:
 nothing done to one affects the other.
 
 CHOLMOD owns the memory, which is released by a finalizer. The pointer is null after
 deserialization, and using such a factorization throws an `ArgumentError`. `ldiv!` takes
-an optional [`CHOLMOD.CholmodWS`](@ref SparseArrays.CHOLMOD.CholmodWS) to avoid
+an optional [`CHOLMOD.CholmodWS`](@ref SuiteSparse.CHOLMOD.CholmodWS) to avoid
 allocating. A solve (`\\` or `ldiv!`) only reads `F` and takes no lock, so several tasks
 can solve with one `F` at the same time, provided that none of them refactorizes or
 updates it meanwhile; those calls take a lock internal to `F`. A solve for a wider eltype
@@ -1830,7 +1830,7 @@ julia> A = [2 1 1; 1 2 0; 1 0 2]
  1  0  2
 
 julia> C = cholesky(sparse(A))
-SparseArrays.CHOLMOD.Factor{Float64, $(Int)}
+SuiteSparse.CHOLMOD.Factor{Float64, $(Int)}
 type:    LLt
 method:  simplicial
 maxnnz:  5
@@ -1864,7 +1864,7 @@ julia> P' * L * L' * P ≈ A
 true
 
 julia> C = cholesky(sparse(A), perm=1:3)
-SparseArrays.CHOLMOD.Factor{Float64, $(Int)}
+SuiteSparse.CHOLMOD.Factor{Float64, $(Int)}
 type:    LLt
 method:  simplicial
 maxnnz:  6
@@ -1890,7 +1890,7 @@ true
     converted to these types as appropriate.
 
     Many other functions from CHOLMOD are wrapped but not exported from the
-    `Base.SparseArrays.CHOLMOD` module.
+    `SuiteSparse.CHOLMOD` module.
 
 [^ACM887]: Chen, Y., Davis, T. A., Hager, W. W., & Rajamanickam, S. (2008). Algorithm 887: CHOLMOD, Supernodal Sparse Cholesky Factorization and Update/Downdate. ACM Trans. Math. Softw., 35(3). [doi:10.1145/1391989.1391995](https://doi.org/10.1145/1391989.1391995)
 
@@ -2045,7 +2045,7 @@ faster than `ldlt`, but requires `A` to be positive definite.
     be converted to these types as appropriate.
 
     Many other functions from CHOLMOD are wrapped but not exported from the
-    `Base.SparseArrays.CHOLMOD` module.
+    `SuiteSparse.CHOLMOD` module.
 """
 ldlt(A::Union{SparseMatrixCSC{T}, SparseMatrixCSC{Complex{T}},
     Symmetric{T, <:SparseMatrixCSC{T}},
@@ -2621,7 +2621,7 @@ much cruder. For positive definite `A` it is exact when `A` is diagonal, and
 otherwise an upper bound on `1 / cond(A, 2)`, so it can report a matrix as far
 better conditioned than it is. Use it to detect a badly conditioned or singular
 factorization, not to measure conditioning accurately. The LU counterpart is
-[`UMFPACK.rcond`](@ref SparseArrays.UMFPACK.rcond).
+[`UMFPACK.rcond`](@ref SuiteSparse.UMFPACK.rcond).
 
 Returns `0` if the matrix is singular or the factor has a zero or `NaN` on its
 diagonal, and `1` if the matrix is 1-by-1. `NaN` is never returned.
@@ -2630,13 +2630,13 @@ diagonal, and `1` if the matrix is 1-by-1. `NaN` is never returned.
 ```jldoctest
 julia> A = sparse(Diagonal([1.0, 2.0, 4.0]));
 
-julia> SparseArrays.CHOLMOD.rcond(cholesky(A))
+julia> SuiteSparse.CHOLMOD.rcond(cholesky(A))
 0.25
 
-julia> SparseArrays.CHOLMOD.rcond(ldlt(A))
+julia> SuiteSparse.CHOLMOD.rcond(ldlt(A))
 0.25
 
-julia> SparseArrays.CHOLMOD.rcond(cholesky(sparse(Diagonal([1.0, 0.0])); check=false))
+julia> SuiteSparse.CHOLMOD.rcond(cholesky(sparse(Diagonal([1.0, 0.0])); check=false))
 0.0
 ```
 """
