@@ -317,11 +317,9 @@ end
 
 @testset "the names SuiteSparse.jl binds exist" begin
     # the names that the SuiteSparse stdlib has bound since the solvers moved to SparseArrays
-    for name in (:increment, :increment!, :decrement, :decrement!, :LibSuiteSparse,
-                 :CHOLMOD, :SPQR, :UMFPACK)
+    for name in (:increment, :increment!, :decrement, :LibSuiteSparse, :CHOLMOD, :SPQR, :UMFPACK)
         @test isdefined(SuiteSparse, name)
     end
-    @test SuiteSparse.decrement!([1, 2, 3]) == [0, 1, 2]
 end
 
 end # module

@@ -14,20 +14,15 @@ user sees them as part of it:
   (`_lu_eltype`, `_factorindtype`, `_sparse_ldiv`, `_hermitian_ldiv` and the rest that the
   sources import). `src/orderings.jl` gives `sparselu` AMD and COLAMD through its hooks
   `_amd_order!` and `_colamd_order!`. A change to a hook needs a paired PR there.
-- **This package owns the names.** Its `__init__` assigns its modules and index helpers to
-  the globals SparseArrays declares for them.
-- **An older SparseArrays keeps its copy.** While SparseArrays defines `LibSuiteSparse`,
-  `src/SuiteSparse.jl` reexports its `LibSuiteSparse`, `UMFPACK`, `CHOLMOD` and `SPQR`
-  instead of including the files here. A second copy would overwrite SparseArrays'
-  methods, and a second `LibSuiteSparse` would define C struct types that its pointers do
-  not match. This goes once Julia ships a SparseArrays without them.
+- **This package owns the names.** Its `__init__` assigns its modules to the globals
+  SparseArrays declares for them.
 
 ## The GPL boundary
 
 The files that depend on the GPL libraries are listed in `.ci/check-gpl-usage.jl`:
 `LibSuiteSparse.jl`, its `wrappers.jl`, and the solvers and their tests. A new solver file
 goes on that list. `Base.USE_GPL_LIBS` is checked once per tree, with `@static`: where
-`src/SuiteSparse.jl` includes or reexports the solvers and where `test/runtests.jl` lists
+`src/SuiteSparse.jl` includes the solvers and where `test/runtests.jl` lists
 their suites. `LibSuiteSparse` binds every library, and loads one only when it is called;
 the one import from it outside the listed files is that of AMD and COLAMD, which every
 build ships, into `src/orderings.jl`. Their tests, `test/orderings.jl`, pass on a build
@@ -37,14 +32,10 @@ sparse literal, but cannot see a factorization of a sparse variable.
 ## Commands
 
 ```sh
-julia +nightly .ci/test_and_change_uuid.jl   # while Julia ships SuiteSparse as a stdlib
 julia +nightly --project -e 'using Pkg; Pkg.test()'
 julia +nightly --project -e 'using Pkg; Pkg.test(test_args=["--comprehensive"])'
 julia .ci/check-gpl-usage.jl
 ```
-
-On a nightly whose SparseArrays ships the solvers, the tests run SparseArrays' copies. To
-run the solvers here, `Pkg.develop` SparseArrays `main` first, as CI does.
 
 ## Skills
 
