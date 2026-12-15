@@ -23,10 +23,9 @@ import LinearAlgebra: (\), AdjointFactorization, TransposeFactorization,
                  lowrankdowndate, lowrankdowndate!, lowrankupdate, lowrankupdate!, rdiv!
 
 using SparseArrays
-using SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseVecOrMat, FixedSparseCSC, _unsafe_unfix,
-    _rdiv_factorization!, _checkconvertible,
-    SparseSolveRHS, SparseRDivLHS, _factorization_rdiv, SparseMatrixCSCOrView, SparseVectorOrView
-import .._check_workspace_aliasing
+using SparseArrays: getcolptr, getrowval, getnzval
+import .._check_workspace_aliasing, .._rdiv_factorization!, .._checkconvertible, .._factorization_rdiv,
+    ..SparseSolveRHS, ..SparseRDivLHS, ..SparseMatrixCSCOrView, ..SparseVectorOrView
 import SparseArrays: solver_matrixtype, solver_factorize, default_solver
 using SparseArrays: SparseSolver
 struct CHOLMODSolver <: SparseSolver end
@@ -2098,15 +2097,6 @@ for f in (:cholesky, :ldlt)
 end
 _cholmodeltype(::Type) = nothing
 _cholmodeltype(::Type{T}) where {T<:Union{Real,Complex{<:Real}}} = float(T) <: VTypes ? float(T) : float(T) === Float16 ? Float32 : float(T) === ComplexF16 ? ComplexF32 : nothing
-
-# A fixed-pattern matrix is factorized through the `SparseMatrixCSC` that shares its buffers,
-# which CHOLMOD only reads.
-_unfix(A::FixedSparseCSC) = _unsafe_unfix(A)
-_unfix(A::Symmetric{<:Any,<:FixedSparseCSC}) = Symmetric(_unsafe_unfix(parent(A)), Symbol(A.uplo))
-_unfix(A::Hermitian{<:Any,<:FixedSparseCSC}) = Hermitian(_unsafe_unfix(parent(A)), Symbol(A.uplo))
-const FixedOrHermSym = Union{FixedSparseCSC, HermOrSym{<:Any,<:FixedSparseCSC}}
-ldlt!(F::Factor, A::FixedOrHermSym; kws...) = ldlt!(F, _unfix(A); kws...)
-cholesky!(F::Factor, A::FixedOrHermSym; kws...) = cholesky!(F, _unfix(A); kws...)
 
 ## Rank updates
 

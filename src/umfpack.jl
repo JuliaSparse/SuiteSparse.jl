@@ -13,7 +13,8 @@ import LinearAlgebra: Factorization, AdjointFactorization, TransposeFactorizatio
     checksquare, det, logabsdet, lu, lu!, ldiv!
 
 using SparseArrays
-using SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC, _checkconvertible
+using SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
+import .._checkconvertible
 import .._check_workspace_aliasing
 import SparseArrays: nnz, solver_matrixtype, solver_factorize, default_solver, solver_solve!, solver_refactorize!
 using SparseArrays: SparseFactorization

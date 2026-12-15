@@ -29,13 +29,12 @@ const ORDERINGS = [ORDERING_FIXED, ORDERING_NATURAL, ORDERING_COLAMD, ORDERING_C
 # the best of AMD and METIS. METIS is not tried if it isn't installed.
 
 using ..SparseArrays
-using ..SparseArrays: getcolptr, getrowval, getnzval, FixedSparseCSC, AbstractSparseMatrixCSC,
-    _unsafe_unfix, SparseQMatOperand, SparseQVecOperand
-import .._check_workspace_aliasing
+using ..SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
+import .._check_workspace_aliasing, .._checkconvertible, .._rdiv_factorization!, ..SparseQMatOperand,
+    ..SparseQVecOperand
 import ..SparseArrays: solver_matrixtype, solver_factorize, default_solver
 using ..SparseArrays: SparseSolver
 struct SPQRSolver <: SparseSolver end
-using ..SparseArrays: _checkconvertible, _rdiv_factorization!
 import ..StridedVecOrMatMaybeAdjOrTrans
 using ..CHOLMOD
 using ..CHOLMOD: change_stype!, free!
@@ -583,7 +582,8 @@ falls to `tol` or below during the factorization is treated as zero; see
 [`qr`](@ref SPQR.qr) for the default.
 """
 LinearAlgebra.rank(S::SparseMatrixCSC; tol=_default_tol(S)) = rank(qr(S; tol))
-LinearAlgebra.rank(S::FixedSparseCSC; tol=_default_tol(S)) = rank(qr(S; tol))
+# any other, such as a fixed-pattern matrix, through the conversion of `qr`
+LinearAlgebra.rank(S::AbstractSparseMatrixCSC; tol=_default_tol(S)) = rank(qr(S; tol))
 
 # With a real lhs and complex rhs with the same precision, we can reinterpret
 # the complex rhs as a real rhs with twice the number of columns
