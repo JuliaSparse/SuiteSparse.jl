@@ -21,7 +21,7 @@ Sparse factorizations call SuiteSparse:
 | [`cholesky`](@ref SuiteSparse.CHOLMOD.cholesky), [`ldlt`](@ref SuiteSparse.CHOLMOD.ldlt) | [`CHOLMOD.Factor`](@ref SuiteSparse.CHOLMOD.Factor) | CHOLMOD |
 | [`lu`](@ref SuiteSparse.UMFPACK.lu) | [`UMFPACK.UmfpackLU`](@ref SuiteSparse.UMFPACK.UmfpackLU) | UMFPACK |
 | [`qr`](@ref SuiteSparse.SPQR.qr) | [`SPQR.QRSparse`](@ref SuiteSparse.SPQR.QRSparse) | SPQR |
-| [`lq`](@ref SuiteSparse.SPQR.lq) | `SPQR.AdjointQRSparse`, the adjoint of `qr(A')` | SPQR |
+| `lq` | `SPQR.AdjointQRSparse`, the adjoint of `qr(A')` | SPQR |
 
 UMFPACK works in `Float64` and `ComplexF64` with `Int32` or `Int64` indices, and `lu`
 converts `Float16`, `Float32`, integer and rational matrices, real or complex, to these.
@@ -46,7 +46,7 @@ right-hand sides* in the SparseArrays manual.
 * Other square: [`lu`](@ref SuiteSparse.UMFPACK.lu), or for a matrix that UMFPACK does not
   take, Hermitian or not, [`SparseArrays.sparselu`](@ref).
 * Tall: [`qr`](@ref SuiteSparse.SPQR.qr), giving the least squares solution.
-* Wide: [`lq`](@ref SuiteSparse.SPQR.lq), giving the minimum-norm solution, or the
+* Wide: `lq`, giving the minimum-norm solution, or the
   minimum-norm least-squares solution if `A` is rank deficient, as dense `\` does.
   `qr(A) \ b` instead returns a basic solution, with the free variables zero.
 
@@ -249,9 +249,7 @@ Base.copy(::SuiteSparse.UMFPACK.UmfpackLU)
 ```@docs
 SuiteSparse.SPQR.QRSparse
 SuiteSparse.SPQR.qr(::SparseArrays.SparseMatrixCSC{Tv,Ti}) where {Ti<:SuiteSparse.CHOLMOD.ITypes, Tv<:Union{Float64,ComplexF64}}
-SuiteSparse.SPQR.lq(::SparseArrays.SparseMatrixCSC)
 SuiteSparse.SPQR.rank(::SuiteSparse.SPQR.QRSparse)
-SuiteSparse.SPQR.rank(::SparseArrays.SparseMatrixCSC)
 SuiteSparse.SPQR.SpqrWS
 Base.:\(::SuiteSparse.SPQR.QRSparse, ::AbstractVecOrMat)
 Base.:\(::SuiteSparse.SPQR.AdjointQRSparse, ::AbstractVecOrMat)
