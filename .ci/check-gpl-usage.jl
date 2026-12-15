@@ -23,7 +23,7 @@ const sparse_factorization = r"\b(lu|qr|cholesky|ldlt|factorize)!?\(\s*(sparse|s
 # `src/SuiteSparse.jl` is the one other file that loads the solvers and assigns them to the
 # names SparseArrays declares, and `src/orderings.jl` imports the BSD-licensed ordering
 # routines (AMD, COLAMD) from `LibSuiteSparse`.
-const allowed = r"^\s*(include\(\"LibSuiteSparse\.jl\"\)$|(using|import) \.LibSuiteSparse\b|const SOLVERS = \(; UMFPACK, CHOLMOD, SPQR\)$|setglobal!\(SparseArrays, :LibSuiteSparse, LibSuiteSparse\)$)"
+const allowed = r"^\s*(include\(\"LibSuiteSparse\.jl\"\)$|(using|import) \.LibSuiteSparse\b|setglobal!\(SparseArrays, :(LibSuiteSparse|UMFPACK|CHOLMOD|SPQR), \3\)$)"
 const is_gha = something(tryparse(Bool, get(ENV, "GITHUB_ACTIONS", "false")), false)
 
 function files_to_check(repo)
