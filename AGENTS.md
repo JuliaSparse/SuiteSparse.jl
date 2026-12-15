@@ -15,10 +15,10 @@ user sees them as part of it:
   and for `UmfpackLU`, a `SparseFactorization`, `solver_solve!` and `solver_refactorize!`):
   SparseArrays owns the methods of `lu`, `cholesky`, `ldlt` and `qr` for sparse matrices and
   hands each matrix, converted, to the default solver or to the one passed as `alg`. The
-  orderings add methods to two internal hooks of SparseArrays, `_amd_order!` and
-  `_colamd_order!`, through which `src/orderings.jl` gives `sparselu` AMD and COLAMD. Those
-  are the only internal names of SparseArrays used here: the solvers use its public names,
-  and `src/common.jl` holds their own copies of the helpers and dispatch aliases they share.
+  orderings of `src/orderings.jl` give `sparselu` AMD and COLAMD through the ordering
+  interface of SparseArrays (`SymmetricOrdering`, `ColumnOrdering`, `ordering_permute!`,
+  `default_ordering`). No internal name of SparseArrays is used here: `src/common.jl` holds
+  this package's own copies of the helpers and dispatch aliases the solvers share.
 - **This package owns the names.** Its `__init__` assigns its modules to the globals
   SparseArrays declares for them.
 

@@ -208,6 +208,13 @@ DocTestSetup = nothing
 SuiteSparse
 ```
 
+### Orderings
+
+```@docs
+SuiteSparse.AMDOrdering
+SuiteSparse.COLAMDOrdering
+```
+
 ### CHOLMOD
 
 ```@docs
