@@ -574,16 +574,6 @@ julia> rank(qr(A)), rank(qr(A; tol = 1e-8))
 """
 LinearAlgebra.rank(F::QRSparse) = reduce(max, view(getrowval(F.R), 1:nnz(F.R)), init = eltype(getrowval(F.R))(0))
 
-"""
-    rank(S::SparseMatrixCSC{Tv,Ti}; [tol::Real]) -> Ti
-
-Return the numerical rank of `S`, computed as `rank(qr(S; tol))`. A column whose norm
-falls to `tol` or below during the factorization is treated as zero; see
-[`qr`](@ref SPQR.qr) for the default.
-"""
-LinearAlgebra.rank(S::SparseMatrixCSC; tol=_default_tol(S)) = rank(qr(S; tol))
-# any other, such as a fixed-pattern matrix, through the conversion of `qr`
-LinearAlgebra.rank(S::AbstractSparseMatrixCSC; tol=_default_tol(S)) = rank(qr(S; tol))
 
 # With a real lhs and complex rhs with the same precision, we can reinterpret
 # the complex rhs as a real rhs with twice the number of columns
@@ -594,7 +584,7 @@ LinearAlgebra.rank(S::AbstractSparseMatrixCSC; tol=_default_tol(S)) = rank(qr(S;
 """
     SPQR.AdjointQRSparse{Tv}
 
-The LQ factorization of a sparse matrix, returned by [`lq`](@ref SPQR.lq)
+The LQ factorization of a sparse matrix, returned by `lq`
 and by the adjoint of a [`QRSparse`](@ref SuiteSparse.SPQR.QRSparse). It is an alias for
 `AdjointFactorization{Tv,<:QRSparse{Tv}}`, a lazy wrapper that shares the data of the QR
 factorization `F'` of `A'`.
@@ -610,36 +600,7 @@ They satisfy `F.L * F.Q == A[F.prow, F.pcol]`. `F` supports `\\`, `ldiv!` and `r
 """
 const AdjointQRSparse{Tv} = AdjointFactorization{Tv,<:QRSparse{Tv}}
 
-"""
-    lq(A::SparseMatrixCSC; tol=_default_tol(A'), ordering=ORDERING_DEFAULT) -> AdjointQRSparse
-
-Compute the LQ factorization of a sparse matrix `A` as the adjoint of the sparse QR
-factorization of `A'`, that is `qr(A')'`, using SPQR. See [`qr`](@ref SPQR.qr)
-for the keyword arguments and the sparse `Q`.
-
-The factorization `F` satisfies `A[F.prow, F.pcol] == F.L * F.Q`, where `F.L` is a lower
-triangular sparse matrix and `F.Q` the adjoint of the `Q` of the QR factorization. `F \\ b`
-solves the underdetermined system `A * x == b` for a wide `A` and returns the minimum-norm
-solution, as for dense `lq`. When `A` is rank deficient and the system has no solution, it
-returns the minimum-norm least-squares solution, as dense `\\` does. `F'` is the QR
-factorization of `A'`, and `lq(A')` reuses `qr(A)` without a copy.
-
-# Examples
-```jldoctest
-julia> A = sparse([1.0 0 1 0; 0 1 0 1]);
-
-julia> F = lq(A);
-
-julia> F.L * F.Q ≈ A[F.prow, F.pcol]
-true
-
-julia> F \\ [1.0, 2.0] ≈ Matrix(A) \\ [1.0, 2.0]
-true
-```
-"""
-LinearAlgebra.lq(A::SparseMatrixCSC; kwargs...) = adjoint(qr(copy(adjoint(A)); kwargs...))
-LinearAlgebra.lq(A::Adjoint{<:Any,<:SparseMatrixCSC}; kwargs...) = adjoint(qr(parent(A); kwargs...))
-LinearAlgebra.lq(A::Transpose{<:Any,<:SparseMatrixCSC}; kwargs...) = lq(copy(A); kwargs...)
+# `lq` of a sparse matrix, in SparseArrays, is the adjoint of this package's `qr` of its adjoint
 
 @inline function Base.getproperty(F::AdjointQRSparse, d::Symbol)
     P = getfield(F, :parent)
@@ -749,7 +710,7 @@ end
 Solve the least squares problem ``\\min\\|Ax - b\\|^2`` or the linear system of equations
 ``Ax=b`` when `F` is the sparse QR factorization of ``A``. A basic solution is returned
 when the problem is underdetermined; `A \\ b` and `factorize(A) \\ b` instead return the
-minimum-norm solution through [`lq`](@ref SPQR.lq), as for dense matrices.
+minimum-norm solution through `lq`, as for dense matrices.
 
 # Examples
 ```jldoctest
