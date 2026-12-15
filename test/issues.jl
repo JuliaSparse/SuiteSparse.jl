@@ -91,9 +91,10 @@ end
     @test cholesky(sparse(Float16(1)I, 5, 5))\x == x
     @test cholesky(Symmetric(sparse(Float16(1)I, 5, 5)))\x == x
     @test cholesky(Hermitian(sparse(Complex{Float16}(1)I, 5, 5)))\x == x
-    @test_throws TypeError cholesky(sparse(BigFloat(1)I, 5, 5))
-    @test_throws TypeError cholesky(Symmetric(sparse(BigFloat(1)I, 5, 5)))
-    @test_throws TypeError cholesky(Hermitian(sparse(Complex{BigFloat}(1)I, 5, 5)))
+    # CHOLMOD does not take `BigFloat`, which LinearAlgebra's methods factorize in its precision
+    @test cholesky(sparse(BigFloat(1)I, 5, 5)) isa Cholesky{BigFloat}
+    @test cholesky(Symmetric(sparse(BigFloat(1)I, 5, 5))) isa Cholesky{BigFloat}
+    @test cholesky(Hermitian(sparse(Complex{BigFloat}(1)I, 5, 5))) isa Cholesky{Complex{BigFloat}}
 end
 
 @testset "Issue 630" begin
@@ -212,13 +213,14 @@ end
 
 @testset "cholesky and cholesky! with an index type other than CHOLMOD's" begin
     A = sparse([4.0 1 0; 1 4 1; 0 1 4])
-    @test_throws ArgumentError cholesky(SparseMatrixCSC{Float64,UInt64}(A))
     F = cholesky(A)
     @test cholesky!(F, SparseMatrixCSC{Float64,Int16}(2A)) \ [1.0, 2.0, 3.0] ≈ (2A) \ [1.0, 2.0, 3.0]
-    # an index type that promotes with Int to one of CHOLMOD's is accepted
-    G = cholesky(SparseMatrixCSC{Float64,Int16}(A))
-    @test G isa CHOLMOD.Factor{Float64,Int}
-    @test G \ [1.0, 2.0, 3.0] ≈ A \ [1.0, 2.0, 3.0]
+    # the indices are converted to `Int`
+    for Ti in (Int16, UInt64)
+        G = cholesky(SparseMatrixCSC{Float64,Ti}(A))
+        @test G isa CHOLMOD.Factor{Float64,Int}
+        @test G \ [1.0, 2.0, 3.0] ≈ A \ [1.0, 2.0, 3.0]
+    end
 end
 
 @testset "ldlt! with a matrix of another size leaves an LLt factor unchanged" begin

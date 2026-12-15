@@ -29,10 +29,12 @@ const ORDERINGS = [ORDERING_FIXED, ORDERING_NATURAL, ORDERING_COLAMD, ORDERING_C
 # the best of AMD and METIS. METIS is not tried if it isn't installed.
 
 using ..SparseArrays
-using ..SparseArrays: getcolptr, getrowval, getnzval, FixedSparseCSC, AbstractSparseMatrixCSC,
-    _unsafe_unfix, SparseQMatOperand, SparseQVecOperand
-import .._check_workspace_aliasing
-using ..SparseArrays: _checkconvertible, _rdiv_factorization!
+using ..SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
+import .._check_workspace_aliasing, .._checkconvertible, .._rdiv_factorization!, ..SparseQMatOperand,
+    ..SparseQVecOperand
+import ..SparseArrays: solver_matrixtype, solver_factorize, default_solver
+using ..SparseArrays: SparseSolver
+struct SPQRSolver <: SparseSolver end
 import ..StridedVecOrMatMaybeAdjOrTrans
 using ..CHOLMOD
 using ..CHOLMOD: change_stype!, free!
@@ -327,7 +329,9 @@ Column permutation:
 
 [^ACM933]: Foster, L. V., & Davis, T. A. (2013). Algorithm 933: Reliable Calculation of Numerical Rank, Null Space Bases, Pseudoinverse Solutions, and Basic Solutions Using SuitesparseQR. ACM Trans. Math. Softw., 40(1). [doi:10.1145/2513109.2513116](https://doi.org/10.1145/2513109.2513116)
 """
-function LinearAlgebra.qr(A::SparseMatrixCSC{Tv, Ti}; tol=_default_tol(A), ordering=ORDERING_DEFAULT) where {Ti<:CHOLMOD.ITypes, Tv<:Union{Float64, ComplexF64}}
+LinearAlgebra.qr(::SparseMatrixCSC{Tv,Ti}) where {Ti<:CHOLMOD.ITypes,Tv<:Union{Float64,ComplexF64}}
+# documents the method of SparseArrays, which calls the one below
+function _spqr(A::SparseMatrixCSC{Tv, Ti}; tol=_default_tol(A), ordering=ORDERING_DEFAULT) where {Ti<:CHOLMOD.ITypes, Tv<:Union{Float64, ComplexF64}}
     # Initialize all output pointers to NULL so that the frees below never
     # see garbage if SPQR returns without writing one of them.
     R     = Ref{Ptr{CHOLMOD.cholmod_sparse}}(C_NULL)
@@ -370,29 +374,18 @@ function LinearAlgebra.qr(A::SparseMatrixCSC{Tv, Ti}; tol=_default_tol(A), order
                     QRSparseQ(factors, τ, size(R, 2)),
                     p, hpinv)
 end
-LinearAlgebra.qr(A::SparseMatrixCSC{Tv}; tol=_default_tol(A), ordering=ORDERING_DEFAULT) where {Tv<:Union{Float16, Float32}} =
-    QRSparse{Tv}(qr(convert(SparseMatrixCSC{Float64}, A); tol, ordering))
-LinearAlgebra.qr(A::SparseMatrixCSC{Tv}; tol=_default_tol(A), ordering=ORDERING_DEFAULT) where {Tv<:Union{ComplexF16, ComplexF32}} =
-    QRSparse{Tv}(qr(convert(SparseMatrixCSC{ComplexF64}, A); tol, ordering))
-LinearAlgebra.qr(A::Union{SparseMatrixCSC{T},SparseMatrixCSC{Complex{T}}};
-   kwargs...) where {T<:AbstractFloat} =
-    throw(ArgumentError(string("matrix type ", typeof(A), " not supported. ",
-    "Try qr(convert(SparseMatrixCSC{Float64/ComplexF64, Int}, A)) for ",
-    "sparse floating point QR using SPQR or qr(Array(A)) for generic ",
-    "dense QR.")))
-LinearAlgebra.qr(A::SparseMatrixCSC; kwargs...) =
-    qr(convert(SparseMatrixCSC{eltype(A) <: Complex ? ComplexF64 : Float64}, A); kwargs...)
-# SPQR needs the matrix in CSC storage, and that of A' is the sparse transpose of A
-LinearAlgebra.qr(A::AdjOrTrans{<:Any,<:SparseMatrixCSC}; kwargs...) = qr(copy(A); kwargs...)
-LinearAlgebra.qr(::SparseMatrixCSC, ::LinearAlgebra.PivotingStrategy) = error("Pivoting Strategies are not supported by `SparseMatrixCSC`s")
-LinearAlgebra.qr(A::FixedSparseCSC; tol=_default_tol(A), ordering=ORDERING_DEFAULT) =
-    let B=A
-        qr(_unsafe_unfix(B); tol, ordering)
-    end
 
-LinearAlgebra._qr(A::SparseMatrixCSC; kwargs...) = qr(A; kwargs...)
-LinearAlgebra._qr(::SparseMatrixCSC, ::LinearAlgebra.PivotingStrategy; kwargs...) =
-    error("Pivoting Strategies are not supported for `SparseMatrixCSC`s")
+const SPQRDirect = Union{Float64,ComplexF64}
+const SPQRNarrow = Union{Float16,Float32,ComplexF16,ComplexF32}
+solver_factorize(::typeof(qr), ::SPQRSolver, A::SparseMatrixCSC{<:SPQRDirect}; kws...) = _spqr(A; kws...)
+solver_factorize(::typeof(qr), ::SPQRSolver, A::SparseMatrixCSC{T,Ti}; tol=_default_tol(A),
+                 ordering=ORDERING_DEFAULT) where {T<:SPQRNarrow,Ti} =
+    QRSparse{T}(_spqr(convert(SparseMatrixCSC{T<:Real ? Float64 : ComplexF64,Ti}, A); tol, ordering))
+solver_matrixtype(::typeof(qr), ::SPQRSolver, ::Type{MT}) where {T<:Union{SPQRDirect,SPQRNarrow},Ti<:CHOLMOD.ITypes,MT<:SparseMatrixCSC{T,Ti}} = MT
+solver_matrixtype(::typeof(qr), ::SPQRSolver, ::Type{<:SparseMatrixCSC{T,Ti}}) where {T,Ti<:CHOLMOD.ITypes} =
+    T <: Union{AbstractFloat,Complex{<:AbstractFloat}} ? nothing : SparseMatrixCSC{T <: Complex ? ComplexF64 : Float64,Ti}
+default_solver(::typeof(qr), ::Type{<:SparseMatrixCSC}) = SPQRSolver()
+
 
 function LinearAlgebra.lmul!(Q::QRSparseQ, A::StridedVecOrMat)
     LinearAlgebra.checkaliasing(A, Q)
@@ -589,7 +582,8 @@ falls to `tol` or below during the factorization is treated as zero; see
 [`qr`](@ref SPQR.qr) for the default.
 """
 LinearAlgebra.rank(S::SparseMatrixCSC; tol=_default_tol(S)) = rank(qr(S; tol))
-LinearAlgebra.rank(S::FixedSparseCSC; tol=_default_tol(S)) = rank(qr(S; tol))
+# any other, such as a fixed-pattern matrix, through the conversion of `qr`
+LinearAlgebra.rank(S::AbstractSparseMatrixCSC; tol=_default_tol(S)) = rank(qr(S; tol))
 
 # With a real lhs and complex rhs with the same precision, we can reinterpret
 # the complex rhs as a real rhs with twice the number of columns
