@@ -6,7 +6,7 @@ description: Rules for the SuiteSparse solver layer (CHOLMOD, UMFPACK, SPQR) - C
 # The sparse solver layer
 
 The solvers wrap GPL C libraries, so they live apart from SparseArrays, which
-reaches them only through LinearAlgebra's generic functions. The generated bindings are
+reaches them only through its solver interface. The generated bindings are
 never edited by hand; see the `suitesparse-wrappers` skill.
 
 ## C interop

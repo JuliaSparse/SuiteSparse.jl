@@ -10,12 +10,15 @@ The wrappers lived in SparseArrays until v1.15, and SparseArrays loads this pack
 user sees them as part of it:
 
 - **No breakage.** The solvers give sparse `lu`, `cholesky`, `ldlt`, `qr` and `lq`, and the
-  `\`, `factorize`, `det` and `logdet` built on them. They add methods to four internal hooks
-  of SparseArrays: `_lu_eltype` and `_factorindtype`, and `_amd_order!` and `_colamd_order!`,
-  through which `src/orderings.jl` gives `sparselu` AMD and COLAMD. They also call the
-  internal helpers that the sources import. The header of SparseArrays' `src/solve.jl` lists
-  both: a change to one needs a paired PR there, so do not import another one when a public
-  function does the same.
+  `\`, `factorize`, `det` and `logdet` built on them. They plug into the solver interface of
+  SparseArrays (`SparseSolver`, `solver_matrixtype`, `solver_factorize`, `default_solver`,
+  and for `UmfpackLU`, a `SparseFactorization`, `solver_solve!` and `solver_refactorize!`):
+  SparseArrays owns the methods of `lu`, `cholesky`, `ldlt` and `qr` for sparse matrices and
+  hands each matrix, converted, to the default solver or to the one passed as `alg`. The
+  orderings add methods to two internal hooks of SparseArrays, `_amd_order!` and
+  `_colamd_order!`, through which `src/orderings.jl` gives `sparselu` AMD and COLAMD. The
+  solvers still call some internal helpers that the sources import; a change to one needs a
+  paired PR there, so do not import another one when a public function does the same.
 - **This package owns the names.** Its `__init__` assigns its modules to the globals
   SparseArrays declares for them.
 

@@ -24,9 +24,12 @@ import LinearAlgebra: (\), AdjointFactorization, TransposeFactorization,
 
 using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseVecOrMat, FixedSparseCSC, _unsafe_unfix,
-    _hermitian_ldiv, _rdiv_factorization!, _symherm_det, _symherm_logdet, _symherm_logabsdet, _checkconvertible,
+    _rdiv_factorization!, _checkconvertible,
     SparseSolveRHS, SparseRDivLHS, _factorization_rdiv, SparseMatrixCSCOrView, SparseVectorOrView
 import .._check_workspace_aliasing
+import SparseArrays: solver_matrixtype, solver_factorize, default_solver
+using SparseArrays: SparseSolver
+struct CHOLMODSolver <: SparseSolver end
 export
     Dense,
     Factor,
@@ -1935,17 +1938,10 @@ true
 
 [^DavisHager2009]: Davis, Timothy A., & Hager, W. W. (2009). Dynamic Supernodes in Sparse Cholesky Update/Downdate and Triangular Solves. ACM Trans. Math. Softw., 35(4). [doi:10.1145/1462173.1462176](https://doi.org/10.1145/1462173.1462176)
 """
-cholesky(A::Union{SparseMatrixCSC{T}, SparseMatrixCSC{Complex{T}},
-                    RealHermSymComplexHerm{T,<:SparseMatrixCSC}}; kws...) where {T<:Real} =
-    cholesky(Sparse(A); kws...)
-
-LinearAlgebra._cholesky(A::Union{SparseMatrixCSC{T}, SparseMatrixCSC{Complex{T}},
-    RealHermSymComplexHerm{T,<:SparseMatrixCSC}};
-    kws...) where {T<:Real} = cholesky(A; kws...)
-LinearAlgebra._cholesky(A::Union{SparseMatrixCSC{T}, SparseMatrixCSC{Complex{T}},
-    RealHermSymComplexHerm{T,<:SparseMatrixCSC}}, ::LinearAlgebra.PivotingStrategy;
-    kws...) where {T<:Real} =
-    error("Pivoting strategies are not supported for `SparseMatrixCSC`s")
+LinearAlgebra.cholesky(::Union{SparseMatrixCSC{T}, SparseMatrixCSC{Complex{T}},
+                               RealHermSymComplexHerm{T,<:SparseMatrixCSC}}) where {T<:Real}
+# documents the method of SparseArrays, which calls the one below
+solver_factorize(::typeof(cholesky), ::CHOLMODSolver, A::Hermitian; kws...) = cholesky(Sparse(A); kws...)
 
 function ldlt!(F::Factor{Tv}, A::Sparse{Tv};
                shift::Real=0.0, check::Bool = true) where Tv
@@ -2086,13 +2082,22 @@ faster than `ldlt`, but requires `A` to be positive definite.
     Many other functions from CHOLMOD are wrapped but not exported from the
     `SuiteSparse.CHOLMOD` module.
 """
-ldlt(A::Union{SparseMatrixCSC{T}, SparseMatrixCSC{Complex{T}},
-    Symmetric{T, <:SparseMatrixCSC{T}},
-    Hermitian{Complex{T}, <:SparseMatrixCSC{Complex{T}}},
-    Hermitian{T, <:SparseMatrixCSC{T}}};
-    kws...) where {T<:Real} = ldlt(Sparse(A); kws...)
-ldlt(A::Union{AdjOrTrans{<:Any,<:SparseMatrixCSC},
-    RealHermSymComplexHerm{<:Real,<:SubArray{<:Any,2,<:SparseMatrixCSC}}}; kws...) = ldlt(copy(A); kws...)
+LinearAlgebra.ldlt(::Union{SparseMatrixCSC{T}, SparseMatrixCSC{Complex{T}}, Symmetric{T,<:SparseMatrixCSC{T}},
+                           Hermitian{Complex{T},<:SparseMatrixCSC{Complex{T}}}, Hermitian{T,<:SparseMatrixCSC{T}}}) where {T<:Real}
+# documents the method of SparseArrays, which calls the one below
+solver_factorize(::typeof(ldlt), ::CHOLMODSolver, A::Hermitian; kws...) = ldlt(Sparse(A); kws...)
+
+# the conversions of `Sparse(A)`
+for f in (:cholesky, :ldlt)
+    @eval begin
+        solver_matrixtype(::typeof($f), ::CHOLMODSolver, ::Type{<:Hermitian{Tv,SparseMatrixCSC{Tv,Ti}}}) where {Tv,Ti} =
+            (T = _cholmodeltype(Tv); T === nothing ? nothing : Hermitian{T,SparseMatrixCSC{T,Ti<:ITypes ? Ti : Int}})
+        default_solver(::typeof($f), ::Type{<:Hermitian{Tv,SparseMatrixCSC{Tv,Ti}}}) where {Tv,Ti} =
+            _cholmodeltype(Tv) === nothing ? nothing : CHOLMODSolver()
+    end
+end
+_cholmodeltype(::Type) = nothing
+_cholmodeltype(::Type{T}) where {T<:Union{Real,Complex{<:Real}}} = float(T) <: VTypes ? float(T) : float(T) === Float16 ? Float32 : float(T) === ComplexF16 ? ComplexF32 : nothing
 
 # A fixed-pattern matrix is factorized through the `SparseMatrixCSC` that shares its buffers,
 # which CHOLMOD only reads.
@@ -2100,15 +2105,8 @@ _unfix(A::FixedSparseCSC) = _unsafe_unfix(A)
 _unfix(A::Symmetric{<:Any,<:FixedSparseCSC}) = Symmetric(_unsafe_unfix(parent(A)), Symbol(A.uplo))
 _unfix(A::Hermitian{<:Any,<:FixedSparseCSC}) = Hermitian(_unsafe_unfix(parent(A)), Symbol(A.uplo))
 const FixedOrHermSym = Union{FixedSparseCSC, HermOrSym{<:Any,<:FixedSparseCSC}}
-ldlt(A::FixedOrHermSym; kws...) = ldlt(_unfix(A); kws...)
 ldlt!(F::Factor, A::FixedOrHermSym; kws...) = ldlt!(F, _unfix(A); kws...)
 cholesky!(F::Factor, A::FixedOrHermSym; kws...) = cholesky!(F, _unfix(A); kws...)
-
-for f in (:cholesky, :ldlt)
-    @eval $f(A::Symmetric{<:Complex,<:Union{SparseMatrixCSC,SubArray{<:Any,2,<:SparseMatrixCSC}}}; kws...) =
-        throw(ArgumentError(string($(string(f)), " of a complex `Symmetric` sparse matrix is not supported ",
-            "because it is not Hermitian. Wrap the matrix in `Hermitian` if it is, or use `lu`.")))
-end
 
 ## Rank updates
 
@@ -2347,39 +2345,6 @@ const FactorComponentRHS = Union{StridedVecOrMatMaybeAdjOrTrans, SparseVectorOrM
 \(adjL::AdjointFactorization{<:VTypes,<:Factor}, B::StridedVecOrMatMaybeAdjOrTrans) = strided_solve(adjL, B)
 (\)(adjL::AdjointFactorization{T,<:Factor}, B::VecOrMat{Complex{T}}) where {T<:VRealTypes} = strided_solve(adjL, B)
 (\)(adjL::AdjointFactorization{<:VTypes,<:Factor}, B::AdjOrTransAbsMat) = adjL \ copy(B)
-
-const RealHermSymComplexHermSSL{Ti, Tr} = RealHermSymComplexHerm{Tr, <:SparseMatrixCSC{<:Any, Ti}} where {Ti<:ITypes, Tr<:Union{Float64, Float32, Float16}}
-
-# CHOLMOD factorizes these by `cholesky`, so `\` takes the Hermitian solve of `solve.jl`.
-# The vector and the matrix right-hand sides have a method each, as in LinearAlgebra, so
-# that each is more specific than the methods of SparseArrays for any `Symmetric` or
-# `Hermitian` sparse matrix. A sparse right-hand side takes the sparse solve of `solve.jl`.
-\(A::RealHermSymComplexHermSSL, B::StridedVector) = _hermitian_ldiv(A, B)
-\(A::RealHermSymComplexHermSSL, B::Union{StridedMatrix, AdjOrTrans{<:Any,<:StridedVecOrMat}}) =
-    _hermitian_ldiv(A, B)
-
-# `det`, `logdet` and `logabsdet` of a `Symmetric` or `Hermitian` sparse matrix take the
-# factorization of `solve.jl`, as `\` does, for the eltypes whose floating-point type CHOLMOD
-# and UMFPACK take; other eltypes keep LinearAlgebra's methods. Any other such matrix, such as a
-# view, a `FixedSparseCSC`, one of integers or one whose index type the solvers do not take, is
-# first copied, in O(nnz), into a `SparseMatrixCSC` of its floating-point eltype.
-const DetReals = Union{Float16, Float32, Float64, Base.BitInteger, Rational{<:Base.BitInteger}}
-const DetParents = Union{SparseMatrixCSC, FixedSparseCSC, SubArray{<:Any,2,<:AbstractSparseMatrixCSC}}
-detmatrix(A::HermOrSym{<:Union{Float16, VTypes},<:SparseMatrixCSC{<:Any,<:ITypes}}) = A
-function detmatrix(A::HermOrSym)
-    P = parent(A)
-    Ti = indtype(P isa SubArray ? parent(P) : P)
-    S = SparseMatrixCSC{float(eltype(A)), Ti <: ITypes ? Ti : Int}(P)
-    uplo = LinearAlgebra.sym_uplo(A.uplo)
-    return A isa Symmetric ? Symmetric(S, uplo) : Hermitian(S, uplo)
-end
-for (f, g) in ((:det, :_symherm_det), (:logdet, :_symherm_logdet),
-               (:(LinearAlgebra.logabsdet), :_symherm_logabsdet))
-    @eval begin
-        $f(A::RealHermSymComplexHerm{<:DetReals,<:DetParents}) = $g(detmatrix(A))
-        $f(A::Symmetric{<:Complex{<:DetReals},<:DetParents}) = $g(detmatrix(A))
-    end
-end
 
 # Julia array -> fill dense_b fields and return pointer to it
 # CHOLMOD Dense object -> struct is already set up by CHOLMOD, return b.ptr directly

@@ -32,7 +32,6 @@ fullrank(::Type{T}, m, n) where {T} = (fixture(T, m, n) + sparse(1:min(m, n), 1:
     @test size(F) == (m,n)
     # qr of an adjoint or transpose factorizes the sparse transpose with SPQR
     for X in (A', (@static COMPREHENSIVE ? (transpose(A),) : ())...)
-        @test which(qr, Base.typesof(X)).module == SPQR
         G = qr(X; tol = 1e-3)
         @test G isa SPQR.QRSparse{eltyA, iltyA} && size(G) == (n, m)
         @test G.Q * G.R ≈ Matrix(X)[G.prow, G.pcol]

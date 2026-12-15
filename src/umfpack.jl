@@ -10,15 +10,14 @@ import Base: (\), getproperty, show, size
 using LinearAlgebra
 using LinearAlgebra: AdjOrTrans, HermOrSym
 import LinearAlgebra: Factorization, AdjointFactorization, TransposeFactorization,
-    checksquare, det, logabsdet, lu, lu!, ldiv!, rdiv!
+    checksquare, det, logabsdet, lu, lu!, ldiv!
 
 using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC, _checkconvertible
 import .._check_workspace_aliasing
-import SparseArrays: nnz, _lu_eltype, _factorindtype
-using SparseArrays: _rdiv_factorization!, _sparse_ldiv, FixedSparseCSC, SparseSolveRHS, SparseRDivLHS,
-    _factorization_ldiv, _factorization_rdiv
-import ..StridedVecOrMatMaybeAdjOrTrans
+import SparseArrays: nnz, solver_matrixtype, solver_factorize, default_solver, solver_solve!, solver_refactorize!
+using SparseArrays: SparseFactorization
+using SparseArrays: SparseSolver
 
 import Serialization: AbstractSerializer, deserialize, serialize
 using Serialization
@@ -310,7 +309,7 @@ julia> L * U ≈ (Rs .* A)[p, q]
 true
 ```
 """
-mutable struct UmfpackLU{Tv<:UMFVTypes,Ti<:UMFITypes} <: Factorization{Tv}
+mutable struct UmfpackLU{Tv<:UMFVTypes,Ti<:UMFITypes} <: SparseFactorization{Tv,Ti}
     symbolic::Symbolic{Tv, Ti}
     numeric::Numeric{Tv, Ti}
     m::Int
@@ -389,8 +388,6 @@ function Base.deepcopy_internal(F::UmfpackLU, stackdict::IdDict)
     return G
 end
 
-Base.transpose(F::UmfpackLU) = TransposeFactorization(F)
-
 show_umf_ctrl(F::UmfpackLU, level::Real=2.0) =
     @lock F.lock show_umf_ctrl(F.control, level)
 
@@ -400,6 +397,13 @@ show_umf_info(F::UmfpackLU, level::Real=2.0) =
 show_umf_info(F::UmfpackLU, workspace::UmfpackWS, level::Real=2.0) =
     @lock F.lock show_umf_info(F.control, workspace.info, level)
 
+
+"""
+    UMFPACKSolver()
+
+The default solver for `lu` of a sparse matrix.
+"""
+struct UMFPACKSolver <: SparseSolver end
 
 """
     lu(A::AbstractSparseMatrixCSC; check = true, q = nothing, control = get_umfpack_control()) -> F::UmfpackLU
@@ -484,32 +488,26 @@ true
 
 [^ACM832]: Davis, Timothy A. (2004b). Algorithm 832: UMFPACK V4.3---an Unsymmetric-Pattern Multifrontal Method. ACM Trans. Math. Softw., 30(2), 196–199. [doi:10.1145/992200.992206](https://doi.org/10.1145/992200.992206)
 """
-function lu(S::AbstractSparseMatrixCSC{Tv, Ti};
-    check::Bool = true, q=nothing, control=get_umfpack_control(Tv, Ti)) where
-    {Tv<:UMFVTypes,Ti<:UMFITypes}
+LinearAlgebra.lu(::AbstractSparseMatrixCSC{Tv,Ti}) where {Tv<:UMFVTypes,Ti<:UMFITypes}
+# documents the method of SparseArrays, which calls the one below
+function solver_factorize(::typeof(lu), ::UMFPACKSolver, S::SparseMatrixCSC{Tv,Ti}; check::Bool = true,
+                          q = nothing, control = get_umfpack_control(Tv, Ti)) where {Tv<:UMFVTypes,Ti<:UMFITypes}
     res = UmfpackLU(S; control)
     umfpack_numeric!(res; q)
     check && (issuccess(res) || throw(LinearAlgebra.SingularException(0)))
     return res
 end
-# the eltypes UMFPACK takes, the narrower floats in double precision
-_lu_eltype(::Type{Float64}, ::Type{<:UMFITypes}) = Float64
-_lu_eltype(::Type{ComplexF64}, ::Type{<:UMFITypes}) = ComplexF64
-_lu_eltype(::Type{<:Union{Float16,Float32}}, ::Type{<:UMFITypes}) = Float64
-_lu_eltype(::Type{<:Union{ComplexF16,ComplexF32}}, ::Type{<:UMFITypes}) = ComplexF64
-# integers and rationals, in the floating point that `float` gives them; a `BigInt` or a
-# `Rational{BigInt}` is factorized in Julia, in its own arithmetic
+
+# UMFPACK works in double precision, and takes the narrower floats, the integers and the
+# rationals that `float` makes a `Float64`
 const UMFConvertTypes = Union{Bool, Base.BitInteger, Rational{<:Base.BitInteger}}
-_lu_eltype(::Type{<:UMFConvertTypes}, ::Type{<:UMFITypes}) = Float64
-_lu_eltype(::Type{<:Complex{<:UMFConvertTypes}}, ::Type{<:UMFITypes}) = ComplexF64
-
-# We could do this as lu(A') = lu(A)' with UMFPACK, but the user could want to do one over the other
-lu(A::AdjOrTrans{T,S}; kws...) where {T<:UMFVTypes, S<:AbstractSparseMatrixCSC{T}} =
-    lu(copy(A); kws...)
-lu(A::HermOrSym{<:Any,<:Union{AbstractSparseMatrixCSC,SubArray{<:Any,2,<:AbstractSparseMatrixCSC}}}; kws...) = lu(sparse(A); kws...)
-
-LinearAlgebra._lu(::AbstractSparseMatrixCSC, ::LinearAlgebra.PivotingStrategy; kwargs...) =
-    error("Pivoting Strategies are not supported by `SparseMatrixCSC`s")
+const UMFRealTypes = Union{Float64,Float32,Float16,UMFConvertTypes}
+solver_matrixtype(::typeof(lu), ::UMFPACKSolver,
+    ::Type{<:SparseMatrixCSC{<:UMFRealTypes,Ti}}) where {Ti<:UMFITypes} = SparseMatrixCSC{Float64,Ti}
+solver_matrixtype(::typeof(lu), ::UMFPACKSolver,
+    ::Type{<:SparseMatrixCSC{<:Complex{<:UMFRealTypes},Ti}}) where {Ti<:UMFITypes} = SparseMatrixCSC{ComplexF64,Ti}
+default_solver(::typeof(lu),
+    ::Type{<:SparseMatrixCSC{<:Union{UMFRealTypes,Complex{<:UMFRealTypes}},<:UMFITypes}}) = UMFPACKSolver()
 
 """
     lu!(F::UmfpackLU, A::AbstractSparseMatrixCSC; check=true, reuse_symbolic=true, q=nothing) -> F::UmfpackLU
@@ -557,7 +555,9 @@ julia> F \\ ones(2)
  1.0
 ```
 """
-function lu!(F::UmfpackLU{Tv, Ti}, S::AbstractSparseMatrixCSC;
+LinearAlgebra.lu!(::UmfpackLU, ::AbstractSparseMatrixCSC)
+# documents the method of SparseArrays, which calls the one below
+function solver_refactorize!(::typeof(lu), F::UmfpackLU{Tv, Ti}, S::AbstractSparseMatrixCSC;
   check::Bool=true, reuse_symbolic::Bool=true, q=nothing) where {Tv, Ti}
     zerobased = getcolptr(S)[1] == 0
     if max(size(S)..., length(getnzval(S))) >= typemax(Ti)
@@ -1141,114 +1141,22 @@ end
 
 ### Solve with Factorization
 
-# `F`, `F'` and `transpose(F)`, each with the UMFPACK system it solves.
-const UmfpackLUs{T} = Union{UmfpackLU{T},TransposeFactorization{T,<:UmfpackLU{T}},
-                            AdjointFactorization{T,<:UmfpackLU{T}}}
-_umfpack_sys(F::UmfpackLU) = (F, UMFPACK_A)
-_umfpack_sys(F::TransposeFactorization) = (parent(F), UMFPACK_Aat)
-_umfpack_sys(F::AdjointFactorization) = (parent(F), UMFPACK_At)
-
-# UMFPACK solves a dense right-hand side only: a sparse one is solved dense and its solution
-# stored sparse, as `A \ B` stores it
-_factorindtype(::UmfpackLU{<:Any,Ti}) where {Ti} = Ti
-(\)(F::UmfpackLUs, B::SparseSolveRHS) = _factorization_ldiv(F, B)
-Base.:/(B::SparseRDivLHS, F::UmfpackLUs) = _factorization_rdiv(B, F)
-
-# The right-hand side has the eltype of the factorization, or is complex for a real one.
-ldiv!(F::UmfpackLUs{T}, B::StridedVecOrMat{T}; workspace=nothing) where {T<:UMFVTypes} =
-    ldiv!(B, F, copy(B); workspace)
-ldiv!(F::UmfpackLUs{Float64}, B::StridedVecOrMat{<:Complex}; workspace=nothing) =
-    ldiv!(B, F, copy(B); workspace)
-# Any other eltype, such as a real one for a complex factorization, is solved into a copy whose
-# values are checked to convert before B is written, as for a dense factorization.
-function ldiv!(F::UmfpackLUs, B::StridedVecOrMat; workspace=nothing)
-    X = ldiv!(similar(B, promote_type(eltype(F), eltype(B))), F, B; workspace)
-    _checkconvertible(eltype(B), X)
-    return copyto!(B, X)
-end
-
-function ldiv!(lu::Union{UmfpackLU,UMFAdjOrTransLU}, B::AdjOrTrans{<:Any,<:StridedVecOrMat}; workspace=nothing)
-    LinearAlgebra.checkaliasing(B, lu)
-    _check_workspace_aliasing(workspace, B, B, lu)
-    X = Matrix(B)
-    ldiv!(lu, X; workspace)
-    return copyto!(B, X)
-end
-
-# The output is strided, or an adjoint or transpose of a strided matrix. A strided right-hand
-# side of the eltype of the output is solved directly; any other, such as an adjoint or a
-# sparse one, goes through a strided copy. The methods for a vector and for a matrix resolve
-# ambiguities with LinearAlgebra's `ldiv!(Y, ::Factorization, B)`.
-for (TX, TB) in ((:StridedVecOrMatMaybeAdjOrTrans, :AbstractVecOrMat), (:StridedVector, :AbstractVector),
-                 (:StridedVecOrMatMaybeAdjOrTrans, :AbstractMatrix))
-    @eval begin
-        ldiv!(X::$TX{T}, F::UmfpackLUs{T}, B::$TB; workspace=nothing) where {T<:UMFVTypes} =
-            _Aq_ldiv_B!(X, F, B, workspace)
-        ldiv!(X::$TX{<:Complex}, F::UmfpackLUs{Float64}, B::$TB; workspace=nothing) =
-            _Aq_ldiv_B!(X, F, B, workspace)
-    end
-end
-
-rdiv!(B::AbstractMatrix, F::UmfpackLUs) = _rdiv_factorization!(B, F)
-
-# Any other operands: one copy of B, of the eltype of X, after the checks, so that a call
-# that throws leaves X untouched. An output that is not strided is solved into a copy.
-function _Aq_ldiv_B!(X::AbstractVecOrMat, F::UmfpackLUs, B::AbstractVecOrMat,
-                     workspace::Union{Nothing,UmfpackWS})
-    lu = first(_umfpack_sys(F))
-    Base.require_one_based_indexing(X, B)
+# SparseArrays gives `ldiv!`, `rdiv!`, `\\` and `/` with `F`, `F'` and `transpose(F)` for any
+# right-hand side from this method, for a dense `X` and `B` of eltype `T`, the same or apart.
+_umfpack_sys(::typeof(identity)) = UMFPACK_A
+_umfpack_sys(::typeof(adjoint)) = UMFPACK_At
+_umfpack_sys(::typeof(transpose)) = UMFPACK_Aat
+function solver_solve!(X::StridedVecOrMat{T}, lu::UmfpackLU{T}, B::StridedVecOrMat{T}, op;
+                       workspace::Union{Nothing,UmfpackWS} = nothing) where {T}
     LinearAlgebra.checkaliasing(X, lu)
     _check_workspace_aliasing(workspace, X, B, lu)
-    _check_ldiv_sizes(X, lu, B)
-    Bc = copyto!(Array{eltype(X)}(undef, size(B)), B)
-    Xc = X isa StridedVecOrMat ? X : similar(Bc)
-    _Aq_ldiv_B!(Xc, F, Bc, workspace)
-    Xc === X || copyto!(X, Xc)
-    return X
-end
-
-@inline function _check_ldiv_sizes(X, lu::UmfpackLU, B)
-    checksquare(lu)
-    if size(B, 1) != lu.m
-        throw(DimensionMismatch("UmfpackLU is $(lu.m)×$(lu.n) but the right-hand side has $(size(B, 1)) rows"))
-    end
-    if size(X) != size(B)
-        throw(DimensionMismatch("output has size $(size(X)) but the right-hand side has size $(size(B))"))
-    end
-end
-
-function _Aq_ldiv_B!(X::StridedVecOrMat{T}, F::UmfpackLUs, B::StridedVecOrMat{T},
-                     workspace::Union{Nothing,UmfpackWS}) where {T}
-    lu, transposeoptype = _umfpack_sys(F)
-    LinearAlgebra.checkaliasing(X, lu) # X may be B, which is copied below
-    _check_workspace_aliasing(workspace, X, B, lu)
-    _check_ldiv_sizes(X, lu, B)
-    # copy rather than unalias: unaliasing a view copies its whole parent
-    Base.mightalias(X, B) && (B = copy(B))
-    _AqldivB_kernel!(X, lu, B, transposeoptype, workspace === nothing ? UmfpackWS(lu) : workspace)
-    return X
-end
-# A vector is solved as the one column of a matrix.
-function _AqldivB_kernel!(X::StridedVecOrMat{T}, lu::UmfpackLU{T},
-                          B::StridedVecOrMat{T}, transposeoptype, workspace) where {T<:UMFVTypes}
+    # UMFPACK writes the solution apart from the right-hand side
+    X === B && (B = copy(B))
+    ws = workspace === nothing ? UmfpackWS(lu) : workspace
     for col in axes(X, 2)
-        solve!(view(X, :, col), lu, view(B, :, col), transposeoptype; workspace)
+        solve!(view(X, :, col), lu, view(B, :, col), _umfpack_sys(op); workspace = ws)
     end
-end
-# A complex right-hand side of a real factorization is solved for its real and its imaginary
-# part, one column at a time.
-function _AqldivB_kernel!(X::StridedVecOrMat{Tb}, lu::UmfpackLU{Float64},
-                          B::StridedVecOrMat{Tb}, transposeoptype, workspace) where Tb<:Complex
-    r = similar(B, Float64, size(B, 1))
-    i = similar(B, Float64, size(B, 1))
-    c = similar(B, Float64, size(B, 1))
-    for j in axes(B, 2)
-        c .= real.(view(B, :, j))
-        solve!(r, lu, c, transposeoptype; workspace)
-        c .= imag.(view(B, :, j))
-        solve!(i, lu, c, transposeoptype; workspace)
-        map!(complex, view(X, :, j), r, i)
-    end
+    return X
 end
 
 for Tv in (:Float64, :ComplexF64), Ti in UmfpackIndexTypes
@@ -1333,41 +1241,6 @@ for Tv in (:Float64, :ComplexF64), Ti in UmfpackIndexTypes
         control[JL_UMFPACK_IRSTEP] = 0
 
         return control
-    end
-end
-# A `Symmetric` or `Hermitian` sparse matrix that CHOLMOD does not take would reach
-# LinearAlgebra's dense Bunch-Kaufman, in O(n^3). The right-hand sides are the dense ones that
-# CHOLMOD's methods take, with a method for vectors and one for matrices, as there and in
-# LinearAlgebra, so that CHOLMOD's methods stay more specific; others keep LinearAlgebra's.
-const SymHermSolveRHS = (:StridedVector, :(Union{StridedMatrix, AdjOrTrans{<:Any,<:StridedVecOrMat}}))
-
-# A wrapper of a view of a sparse matrix, or of a `FixedSparseCSC`, copies its parent once,
-# in O(nnz), into a `SparseMatrixCSC`, and calls `\` again on the wrapper of the copy, which
-# CHOLMOD or the method below takes. A `SparseMatrixCSC` parent must not match here.
-symherm_wrap(A::Symmetric, P) = Symmetric(P, LinearAlgebra.sym_uplo(A.uplo))
-symherm_wrap(A::Hermitian, P) = Hermitian(P, LinearAlgebra.sym_uplo(A.uplo))
-sparsecopy(P::FixedSparseCSC) = SparseMatrixCSC(P)
-sparsecopy(P::SubArray{<:Any,2,<:AbstractSparseMatrixCSC}) = SparseMatrixCSC(parent(P)[parentindices(P)...])
-
-# Any other wrapper of a `SparseMatrixCSC`, such as a complex symmetric one or one of
-# integers, is solved as the full sparse matrix by its structure, with the LU where it is
-# not triangular, and its solution has the eltype that dense `\` gives. An index type that
-# UMFPACK does not take is widened to `Int` first.
-umfindices(S::SparseMatrixCSC{<:Any,<:UMFITypes}) = S
-umfindices(S::SparseMatrixCSC) = SparseMatrixCSC{eltype(S),Int}(S)
-function symherm_ldiv(A, B)
-    S = umfindices(sparse(A))
-    X = _sparse_ldiv(identity, S, B, Val(false))
-    # in floating point, also where the structure of `S` gives an exact solution of rationals
-    isconcretetype(eltype(S)) && isconcretetype(eltype(B)) || return X
-    return convert(AbstractArray{float(typeof(one(eltype(S)) \ one(eltype(B))))}, X)
-end
-
-for TB in SymHermSolveRHS
-    @eval begin
-        \(A::HermOrSym{<:Any,<:Union{FixedSparseCSC,SubArray{<:Any,2,<:AbstractSparseMatrixCSC}}}, B::$TB) =
-            symherm_wrap(A, sparsecopy(parent(A))) \ B
-        \(A::HermOrSym{<:Any,<:SparseMatrixCSC}, B::$TB) = symherm_ldiv(A, B)
     end
 end
 
