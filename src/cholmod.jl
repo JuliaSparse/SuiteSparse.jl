@@ -25,8 +25,7 @@ import LinearAlgebra: (\), AdjointFactorization, TransposeFactorization,
 using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseVecOrMat, FixedSparseCSC, _unsafe_unfix,
     _hermitian_ldiv, _rdiv_factorization!, _symherm_det, _symherm_logdet, _symherm_logabsdet, _checkconvertible,
-    SparseSolveRHS, SparseRDivLHS, _factorization_rdiv, _rhs_matrix, _rhs_shape,
-    SparseMatrixCSCOrView, SparseVectorOrView
+    SparseSolveRHS, SparseRDivLHS, _factorization_rdiv, SparseMatrixCSCOrView, SparseVectorOrView
 import .._check_workspace_aliasing
 export
     Dense,
@@ -2328,7 +2327,7 @@ const FactorOrAdjoint = Union{Factor,AdjointFactorization{<:Any,<:Factor}}
 (\)(L::Union{Factor,FactorComponent}, B::AdjOrTrans{<:Any,<:SparseMatrixCSC}) = L \ copy(B)
 # any other sparse right-hand side, such as a view, is copied once into a `SparseMatrixCSC`
 # or a `SparseVector`; `F'` copies an adjoint or transpose one in its method below
-(\)(L::Union{Factor,FactorComponent}, B::SparseSolveRHS) = L \ _rhs_shape(SparseMatrixCSC(_rhs_matrix(B)), B)
+(\)(L::Union{Factor,FactorComponent}, B::SparseSolveRHS) = L \ sparse(B)
 (\)(L::AdjointFactorization{<:Any,<:Factor}, B::Union{SparseMatrixCSCOrView,SparseVectorOrView}) = parent(L) \ B
 Base.:/(B::SparseRDivLHS, F::FactorOrAdjoint) = _factorization_rdiv(B, F)
 
