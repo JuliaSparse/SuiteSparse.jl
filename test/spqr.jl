@@ -485,13 +485,16 @@ end
         @test_throws ArgumentError ldiv!(X, F, b; workspace = SPQR.SpqrWS{Float64}(F.τ))
         @test all(==(7.0), X)
         ldiv!(zeros(n, 2), F, ones(n, 2); workspace = ws)
+        # a right-hand side that is copied before the solve, to split it into its real and
+        # imaginary parts or to conjugate it, may share memory with the workspace
         Xc = fill(complex(7.0), n)
-        @test_throws ArgumentError ldiv!(Xc, F, reinterpret(ComplexF64, ws.w); workspace = ws)
+        Bc = copy(reinterpret(ComplexF64, ws.w))
+        @test ldiv!(Xc, F, reinterpret(ComplexF64, ws.w); workspace = ws) ≈ F \ Bc
         Fc = qr(fullrank(ComplexF64, n, n))
         wsc = SPQR.SpqrWS(Fc)
         ldiv!(similar(Xc), Fc, Xc; workspace = wsc)
-        @test_throws ArgumentError ldiv!(Xc, transpose(Fc), wsc.w; workspace = wsc)
-        @test all(==(7.0), Xc)
+        Bc = copy(wsc.w)
+        @test ldiv!(Xc, transpose(Fc), wsc.w; workspace = wsc) ≈ transpose(Fc) \ Bc
         end
     end
 

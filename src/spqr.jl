@@ -30,12 +30,11 @@ const ORDERINGS = [ORDERING_FIXED, ORDERING_NATURAL, ORDERING_COLAMD, ORDERING_C
 
 using ..SparseArrays
 using ..SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
-import .._check_workspace_aliasing, .._checkconvertible, .._rdiv_factorization!, ..SparseQMatOperand,
-    ..SparseQVecOperand
+import .._check_workspace_aliasing, ..SparseQMatOperand, ..SparseQVecOperand
 import ..SparseArrays: solver_matrixtype, solver_factorize, default_solver
-using ..SparseArrays: SparseSolver
+using ..SparseArrays: SparseSolver, SparseFactorization
+import ..SparseArrays: solver_solve!
 struct SPQRSolver <: SparseSolver end
-import ..StridedVecOrMatMaybeAdjOrTrans
 using ..CHOLMOD
 using ..CHOLMOD: change_stype!, free!
 
@@ -183,7 +182,7 @@ julia> F.Q * F.R ≈ A[F.prow, F.pcol]
 true
 ```
 """
-struct QRSparse{Tv,Ti} <: LinearAlgebra.Factorization{Tv}
+struct QRSparse{Tv,Ti} <: SparseFactorization{Tv,Ti}
     factors::SparseMatrixCSC{Tv,Ti}
     τ::Vector{Tv}
     R::SparseMatrixCSC{Tv,Ti}
@@ -627,45 +626,10 @@ end
 
 LinearAlgebra.rank(F::AdjointQRSparse) = rank(parent(F))
 
-# Copy a right-hand side into an Array that one of the solves below accepts. A complex
-# right-hand side of a real factorization keeps its imaginary part and is solved by
-# reinterpretation as a real one.
-_rhs_eltype(::Type{T}, ::Type{<:Complex}) where {T<:LinearAlgebra.BlasReal} = Complex{T}
-_rhs_eltype(::Type{T}, ::Type) where {T} = T
-_rhs_array(F, B::AbstractVecOrMat) = convert(Array{_rhs_eltype(eltype(F), eltype(B))}, B)
-# Rather than round the right-hand side to the precision of the factorization, a solve whose
-# solution dense `\` gives a wider eltype converts the factorization to that precision, as
-# dense `\` does. A real factorization stays real for a complex right-hand side.
-_solve_eltype(F, B) = isconcretetype(eltype(B)) ?
-    promote_type(eltype(F), real(typeof(zero(eltype(B)) / oneunit(eltype(F))))) : eltype(F)
-_promoted_factor(F::QRSparse, B) = _promoted_factor(F, _solve_eltype(F, B))
-_promoted_factor(F::QRSparse{T}, ::Type{T}) where {T} = F
-_promoted_factor(F::QRSparse, ::Type{T}) where {T<:LinearAlgebra.BlasFloat} = QRSparse{T}(F)
-_promoted_factor(F::QRSparse, ::Type) = F
-_promoted_factor(F::AdjointQRSparse, B) = adjoint(_promoted_factor(parent(F), B))
-
-# `F` and `F'`, the factorizations whose `\` the methods below define
-const QRSparseOrAdjoint{Tv} = Union{QRSparse{Tv},AdjointQRSparse{Tv}}
-
-## Two helper methods
-_ret_size(F::Union{QRSparse,AdjointQRSparse}, b::AbstractVector) = (size(F, 2),)
-_ret_size(F::Union{QRSparse,AdjointQRSparse}, B::AbstractMatrix) = (size(F, 2), size(B, 2))
-
-function (\)(F::QRSparseOrAdjoint{T}, B::VecOrMat{Complex{T}}) where T<:LinearAlgebra.BlasReal
-# |z1|z3|  reinterpret  |x1|x2|x3|x4|  transpose  |x1|y1|  reshape  |x1|y1|x3|y3|
-# |z2|z4|      ->       |y1|y2|y3|y4|     ->      |x2|y2|     ->    |x2|y2|x4|y4|
-#                                                 |x3|y3|
-#                                                 |x4|y4|
-    require_one_based_indexing(F, B)
-    c2r = reshape(copy(transpose(reinterpret(T, reshape(B, (1, length(B)))))), size(B, 1), 2*size(B, 2))
-    x = F\c2r
-
-# |z1|z3|  reinterpret  |x1|x2|x3|x4|  transpose  |x1|y1|  reshape  |x1|y1|x3|y3|
-# |z2|z4|      <-       |y1|y2|y3|y4|     <-      |x2|y2|     <-    |x2|y2|x4|y4|
-#                                                 |x3|y3|
-#                                                 |x4|y4|
-    return collect(reshape(reinterpret(Complex{T}, copy(transpose(reshape(x, (length(x) >> 1), 2)))), _ret_size(F, B)))
-end
+# A factorization in a narrower eltype converts to a wider one, as a dense factorization does,
+# so that `\` and `/` solve a right-hand side of that eltype in its precision
+LinearAlgebra.Factorization{T}(F::QRSparse) where {T} = QRSparse{T}(F)
+LinearAlgebra.Factorization{T}(F::QRSparse{T}) where {T} = F
 
 """
     SPQR.SpqrWS(F::QRSparse)
@@ -699,11 +663,6 @@ function _get_ldiv_workspace(workspace, F::QRSparse{Tv}, B::StridedVecOrMat) whe
     return W
 end
 
-function (\)(F::QRSparseOrAdjoint{T}, B::StridedVecOrMat{T}) where {T}
-    X = similar(B, ntuple(i -> i == 1 ? size(F, 2) : size(B, 2), Val(ndims(B))))
-    return ldiv!(X, F, B)
-end
-
 """
     (\\)(F::QRSparse, B::StridedVecOrMat)
 
@@ -728,9 +687,6 @@ julia> qr(A)\\fill(1.0, 4)
 ```
 """
 (\)(F::QRSparse, B::AbstractVecOrMat)
-
-# Any other right-hand side is copied into an Array that the methods above accept.
-(\)(F::QRSparseOrAdjoint, B::AbstractVecOrMat) = (G = _promoted_factor(F, B); G\_rhs_array(G, B))
 
 function _ldiv_qr!(X::StridedVecOrMat{T}, F::QRSparse{T}, B::StridedVecOrMat{T},
                    workspace::Union{Nothing,SpqrWS{T}}) where {T}
@@ -896,93 +852,15 @@ function _ldiv_qr!(X::StridedVecOrMat{T}, Fadj::AdjointQRSparse{T}, B::StridedVe
     return X
 end
 
-const TransposeQRSparse{Tv} = LinearAlgebra.TransposeFactorization{Tv,<:QRSparse{Tv}}
-# `F`, `F'` and `transpose(F)`
-const QRSparseFactors{Tv} = Union{QRSparse{Tv},AdjointQRSparse{Tv},TransposeQRSparse{Tv}}
-
+# SparseArrays solves with `F`, `F'` and `transpose(F)` through this, for any right-hand side
+solver_solve!(X::StridedVecOrMat{T}, F::QRSparse{T}, B::StridedVecOrMat{T}, op;
+              workspace::Union{Nothing,SpqrWS{T}} = nothing) where {T} =
+    _qrsolve!(X, F, B, op, workspace)
+_qrsolve!(X, F, B, ::typeof(identity), workspace) = _ldiv_qr!(X, F, B, workspace)
+_qrsolve!(X, F, B, ::typeof(adjoint), workspace) = _ldiv_qr!(X, F', B, workspace)
 # transpose(A) == conj(A'), so a transposed solve is a conjugated adjoint solve
-_ldiv_qr!(X::StridedVecOrMat{T}, Ft::TransposeQRSparse{T}, B::StridedVecOrMat{T},
-          workspace::Union{Nothing,SpqrWS{T}}) where {T<:Real} =
-    _ldiv_qr!(X, parent(Ft)', B, workspace)
-function _ldiv_qr!(X::StridedVecOrMat{T}, Ft::TransposeQRSparse{T}, B::StridedVecOrMat{T},
-                   workspace::Union{Nothing,SpqrWS{T}}) where {T<:Complex}
-    _check_workspace_aliasing(workspace, X, B, Ft)
-    return conj!(_ldiv_qr!(X, parent(Ft)', conj(B), workspace))
-end
-
-# A complex right-hand side with a real factorization is solved for its real and its
-# imaginary part. The first solve checks the sizes, before X is written.
-function _ldiv_qr!(X::StridedVecOrMat{Complex{T}}, F::QRSparseFactors{T},
-                   B::StridedVecOrMat{Complex{T}}, workspace::Union{Nothing,SpqrWS{T}}) where {T<:Real}
-    LinearAlgebra.checkaliasing(X, F)
-    _check_workspace_aliasing(workspace, X, B, F)
-    Xr = _ldiv_qr!(similar(X, T), F, real(B), workspace)
-    Xi = _ldiv_qr!(similar(X, T), F, imag(B), workspace)
-    return map!(complex, X, Xr, Xi)
-end
-
-# Any other operands: one copy of B, of the eltype of X, so that the kernels above check
-# the sizes before X is written. An output that is not strided is solved into a copy.
-function _ldiv_qr!(X::AbstractVecOrMat, F::QRSparseFactors, B::AbstractVecOrMat,
-                   workspace::Union{Nothing,SpqrWS})
-    require_one_based_indexing(X, B)
-    LinearAlgebra.checkaliasing(X, F)
-    _check_workspace_aliasing(workspace, X, B, F)
-    Bc = copyto!(Array{eltype(X)}(undef, size(B)), B)
-    Xc = X isa StridedVecOrMat ? X : Array{eltype(X)}(undef, size(X))
-    _ldiv_qr!(Xc, F, Bc, workspace)
-    Xc === X || copyto!(X, Xc)
-    return X
-end
-
-# As `transpose(F) \ B` does, conjugate B before converting it, so that both give the same
-# signs of zero.
-_ldiv_qr!(X::AbstractVecOrMat, Ft::TransposeQRSparse{<:Complex}, B::AbstractVecOrMat,
-          workspace::Union{Nothing,SpqrWS}) =
-    conj!(_ldiv_qr!(X, parent(Ft)', conj(B), workspace))
-
-# The output is strided, or an adjoint or transpose of a strided matrix, of the eltype of
-# the factorization or complex for a real one. Any right-hand side converts. The methods for
-# a vector and for a matrix resolve ambiguities with LinearAlgebra's `ldiv!(Y, ::Factorization, B)`.
-for (TX, TB) in ((:StridedVecOrMatMaybeAdjOrTrans, :AbstractVecOrMat), (:StridedVector, :AbstractVector),
-                 (:StridedVecOrMatMaybeAdjOrTrans, :AbstractMatrix))
-    @eval begin
-        LinearAlgebra.ldiv!(X::$TX{T}, F::QRSparseFactors{T}, B::$TB;
-                            workspace::Union{Nothing,SpqrWS{T}} = nothing) where {T} =
-            _ldiv_qr!(X, F, B, workspace)
-        LinearAlgebra.ldiv!(X::$TX{Complex{T}}, F::QRSparseFactors{T}, B::$TB;
-                            workspace::Union{Nothing,SpqrWS{T}} = nothing) where {T<:Real} =
-            _ldiv_qr!(X, F, B, workspace)
-    end
-end
-
-# In place, only for a square A, whose solution has the size of B. A B of another eltype, such
-# as a real one for a complex factorization, is solved into a copy whose values are checked to
-# convert before B is written, as for a dense factorization.
-function LinearAlgebra.ldiv!(F::QRSparseFactors{T}, B::StridedVecOrMatMaybeAdjOrTrans;
-                             workspace::Union{Nothing,SpqrWS{T}} = nothing) where {T}
-    LinearAlgebra.checkaliasing(B, F)
-    LinearAlgebra.checksquare(F)
-    S = promote_type(T, eltype(B))
-    X = ldiv!(similar(B, S), F, B; workspace)
-    S === eltype(B) || _checkconvertible(eltype(B), X)
-    return copyto!(B, X)
-end
-
-# `B / F` is `(F' \ B')'`, as for dense matrices: the minimum-norm solution for the QR
-# factorization of a tall matrix, and the least squares solution for its adjoint.
-(/)(B::AbstractMatrix, F::QRSparseOrAdjoint) = _rdiv_qr(B, F)
-# resolve the ambiguities with LinearAlgebra's `/` of a complex B by a real factorization
-(/)(B::Union{Matrix{Complex{T}},AdjOrTrans{Complex{T},Vector{Complex{T}}}},
-    F::QRSparseOrAdjoint{T}) where {T<:LinearAlgebra.BlasReal} = _rdiv_qr(B, F)
-(/)(B::Matrix{Complex{T}}, F::AdjointQRSparse{T}) where {T<:LinearAlgebra.BlasReal} = _rdiv_qr(B, F)
-(/)(B::Adjoint{Complex{T},Vector{Complex{T}}}, F::AdjointQRSparse{T}) where {T<:LinearAlgebra.BlasReal} =
-    _rdiv_qr(B, F)
-_rdiv_qr(B::AbstractMatrix, F) = copy(adjoint(adjoint(F) \ adjoint(B)))
-_rdiv_qr(B::AdjointAbsVec, F) = adjoint(adjoint(F) \ parent(B))
-_rdiv_qr(B::TransposeAbsVec, F) = transpose(conj!(adjoint(F) \ conj(parent(B))))
-
-# In place, only for a square A.
-LinearAlgebra.rdiv!(B::AbstractMatrix, F::QRSparseFactors) = _rdiv_factorization!(B, F)
+_qrsolve!(X, F::QRSparse{<:Real}, B, ::typeof(transpose), workspace) = _ldiv_qr!(X, F', B, workspace)
+_qrsolve!(X, F::QRSparse{<:Complex}, B, ::typeof(transpose), workspace) =
+    conj!(_ldiv_qr!(X, F', conj(B), workspace))
 
 end # module
