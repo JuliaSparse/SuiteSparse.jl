@@ -20,7 +20,7 @@ Base.Experimental.@compiler_options optimize=0
     n = 40
     A = sparse([1:n; fill(1, n - 1); 2:n], [1:n; 2:n; fill(1, n - 1)], [fill(4.0, n); fill(1.0, 2n - 2)])
     b = collect(1.0:n)
-    for ordering in (:auto, :amd)
+    for ordering in (:auto, :amd, SuiteSparse.AMDOrdering())
         F = sparselu(A; ordering)
         @test nnz(F.L) == 2n - 1
         @test F.L * F.U ≈ A[F.p, F.q]
@@ -32,6 +32,7 @@ Base.Experimental.@compiler_options optimize=0
     G = kron(T, sparse(I, k, k)) + kron(sparse(I, k, k), T)
     F = sparselu(G; ordering=:colamd)
     @test nnz(F.L) < 0.8 * nnz(sparselu(G; ordering=:natural).L)
+    @test F.q == sparselu(G; ordering=SuiteSparse.COLAMDOrdering()).q
     @test F \ ones(k^2) ≈ Matrix(G) \ ones(k^2)
 end
 
