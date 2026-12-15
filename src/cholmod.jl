@@ -36,7 +36,7 @@ export
 
 public rcond
 
-import SparseArrays: AbstractSparseMatrix, SparseMatrixCSC, indtype, sparse, spzeros, nnz,
+import SparseArrays: AbstractSparseMatrix, SparseMatrixCSC, indtype, sparse, nnz,
     sparsevec
 
 import ..increment, ..increment!
@@ -739,10 +739,6 @@ for TI ∈ IndexTypes
         Sparse{Tv, $TI}(@checked $(cholname(:speye, TI))(m, n, xdtyp(Tv), getcommon($TI)))
     end
 
-    function spzeros(m::Integer, n::Integer, nzmax::Integer, ::Type{Tv}, ::Type{$TI}) where Tv<:VTypes
-        Sparse{Tv, $TI}(@checked $(cholname(:spzeros, TI))(m, n, nzmax, xdtyp(Tv), getcommon($TI)))
-    end
-
     function transpose_(A::Sparse{Tv, $TI}, values::Integer) where Tv<:VTypes
         Sparse{Tv, $TI}(@checked $(cholname(:transpose, TI))(A, values, getcommon($TI)))
     end
@@ -1006,9 +1002,6 @@ end
 
 function speye(m::Integer, n::Integer, ::Type{Tv}) where Tv<:VTypes
     speye(m, n, Tv, Int)
-end
-function spzeros(m::Integer, n::Integer, nzmax::Integer, ::Type{Tv}) where Tv<:VTypes
-    spzeros(m, n, nzmax, Tv, Int)
 end
 
 function read_sparse(file::IO, Tv, Ti)

@@ -707,9 +707,6 @@ end
     ## Low level interface
     @test CHOLMOD.nnz(A1Sparse) == nnz(A1)
     @test CHOLMOD.speye(5, 5, elty) == Matrix(I, 5, 5)
-    @test CHOLMOD.spzeros(5, 5, 5, elty) == zeros(elty, 5, 5)
-    # room for entries that are not there is not part of the converted matrix
-    @test mismatch(sparse(CHOLMOD.spzeros(5, 5, 5, elty)), zeros(elty, 5, 5); Ti=Ti) === nothing
     if elty <: Real
         @test CHOLMOD.copy(A1Sparse, 0, 1) == A1Sparse
         @test CHOLMOD.aat(A1Sparse, [0:size(A1,2)-1;], 1) ≈ A1*A1'
