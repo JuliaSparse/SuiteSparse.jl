@@ -26,17 +26,17 @@ include("orderings.jl")
     include("cholmod.jl")
     include("spqr.jl")
     include("precompile.jl")
-    const SOLVERS = (; UMFPACK, CHOLMOD, SPQR)
-else
-    const SOLVERS = (;)
 end
 
 # SparseArrays declares these names for the code that reaches them through it. They are
-# assigned here, so that they are there for the `__init__` of a package loaded later.
+# assigned here, so that they are there for the `__init__` of a package loaded later. Each
+# name is written out: `juliac --trim` keeps a global of SparseArrays only where code names it.
 function __init__()
     setglobal!(SparseArrays, :LibSuiteSparse, LibSuiteSparse)
-    for (name, mod) in pairs(SOLVERS)
-        setglobal!(SparseArrays, name, mod)
+    @static if Base.USE_GPL_LIBS
+        setglobal!(SparseArrays, :UMFPACK, UMFPACK)
+        setglobal!(SparseArrays, :CHOLMOD, CHOLMOD)
+        setglobal!(SparseArrays, :SPQR, SPQR)
     end
     return
 end
