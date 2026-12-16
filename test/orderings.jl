@@ -2,11 +2,12 @@
 
 module OrderingsTests
 
-# The AMD and COLAMD orderings of SparseArrays' `sparselu`, which this package provides.
+# The AMD and COLAMD orderings, which this package provides to SparseArrays' `sparselu` and
+# the other solvers written in Julia.
 
 using Test
 using SparseArrays
-using SparseArrays: sparselu, SparseLU, getcolptr
+using SparseArrays: sparselu, SparseLU, getcolptr, ordering_permute!, ColumnOrdering
 using LinearAlgebra
 using Random
 using SuiteSparse
@@ -34,6 +35,22 @@ Base.Experimental.@compiler_options optimize=0
     @test nnz(F.L) < 0.8 * nnz(sparselu(G; ordering=:natural).L)
     @test F.q == sparselu(G; ordering=SuiteSparse.COLAMDOrdering()).q
     @test F \ ones(k^2) ≈ Matrix(G) \ ones(k^2)
+end
+
+@testset "COLAMD of a rectangular pattern" begin
+    # a tall and a wide part of a grid, which COLAMD orders itself, and SparseArrays'
+    # fallback through the square form, padded; both orders are permutations
+    k = 12
+    T = sparse(SymTridiagonal(fill(2.0, k), fill(-1.0, k - 1)))
+    G = kron(T, sparse(I, k, k)) + kron(sparse(I, k, k), T)
+    fallback = Tuple{Vector{Int},ColumnOrdering,Vector{Int},Vector{Int},Int}
+    for A in (G[:, 1:100], G[1:100, :])
+        m, n = size(A)
+        perm, padded = zeros(Int, n), zeros(Int, n)
+        @test ordering_permute!(perm, SuiteSparse.COLAMDOrdering(), copy(getcolptr(A)), copy(rowvals(A)), m) === missing
+        @test invoke(ordering_permute!, fallback, padded, SuiteSparse.COLAMDOrdering(), copy(getcolptr(A)), copy(rowvals(A)), m) === missing
+        @test isperm(perm) && isperm(padded)
+    end
 end
 
 @static if COMPREHENSIVE

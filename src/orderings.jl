@@ -1,9 +1,9 @@
 # This file is a part of Julia. License is MIT: https://julialang.org/license
 
-# The fill-reducing orderings of SparseArrays' `sparselu`, from the BSD-licensed AMD and
-# COLAMD, which every build of Julia ships, through the ordering interface of SparseArrays.
-# AMD and COLAMD take the pattern of a block zero-based, so each shifts it in place, which
-# the interface allows. They allocate their workspace through SuiteSparse_config, so each
+# The fill-reducing orderings AMD and COLAMD, which every build of Julia ships as
+# BSD-licensed libraries, for SparseArrays' `sparselu` and any other solver written in Julia,
+# through the ordering interface of SparseArrays. AMD and COLAMD take the pattern
+# zero-based, so each shifts it in place, which the interface allows. They allocate their workspace through SuiteSparse_config, so each
 # routine first sets its allocator to Julia's, as every other caller of the libraries does:
 # a block from `malloc` that is freed with `jl_free` after another task's first solver call
 # corrupts the heap.
@@ -17,20 +17,21 @@ using .LibSuiteSparse: init_suitesparse, amd_order, amd_l_order, colamd, colamd_
     colamd_recommended, colamd_l_recommended, COLAMD_STATS, AMD_INFO, AMD_LNZ, AMD_OK,
     AMD_OK_BUT_JUMBLED
 
-# The entry points for the index type that matches `Int`. COLAMD takes the row indices
-# in a work array of the size it recommends and the column pointers, both zero-based, and
-# returns the column order in place of the pointers; a null pointer selects its default
-# knobs, and AMD's default control. AMD reports the fill it predicts in `info`.
+# The entry points for the index type that matches `Int`. COLAMD orders the columns of an
+# m×n pattern: it takes the row indices in a work array of the size it recommends and the
+# column pointers, both zero-based, and returns the column order in place of the pointers;
+# a null pointer selects its default knobs, and AMD's default control. AMD reports the fill
+# it predicts in `info`.
 @static if Int === Int64
-    _colamd_recommended(nz::Int, n::Int) = colamd_l_recommended(nz, n, n)
-    _colamd!(n::Int, work::Vector{Int}, ptr::Vector{Int}, stats::Vector{Int}) =
-        colamd_l(n, n, length(work), work, ptr, C_NULL, stats)
+    _colamd_recommended(nz::Int, m::Int, n::Int) = colamd_l_recommended(nz, m, n)
+    _colamd!(m::Int, n::Int, work::Vector{Int}, ptr::Vector{Int}, stats::Vector{Int}) =
+        colamd_l(m, n, length(work), work, ptr, C_NULL, stats)
     _amd!(n::Int, ptr::Vector{Int}, ind::Vector{Int}, perm::Vector{Int}, info::Vector{Float64}) =
         amd_l_order(n, ptr, ind, perm, C_NULL, info)
 else
-    _colamd_recommended(nz::Int, n::Int) = colamd_recommended(nz, n, n)
-    _colamd!(n::Int, work::Vector{Int}, ptr::Vector{Int}, stats::Vector{Int}) =
-        colamd(n, n, length(work), work, ptr, C_NULL, stats)
+    _colamd_recommended(nz::Int, m::Int, n::Int) = colamd_recommended(nz, m, n)
+    _colamd!(m::Int, n::Int, work::Vector{Int}, ptr::Vector{Int}, stats::Vector{Int}) =
+        colamd(m, n, length(work), work, ptr, C_NULL, stats)
     _amd!(n::Int, ptr::Vector{Int}, ind::Vector{Int}, perm::Vector{Int}, info::Vector{Float64}) =
         amd_order(n, ptr, ind, perm, C_NULL, info)
 end
@@ -38,16 +39,22 @@ end
 """
     SuiteSparse.AMDOrdering()
 
-The AMD ordering of SuiteSparse, for the keyword `ordering` of `SparseArrays.sparselu`: the
-default symmetric ordering, which `ordering = :amd` and `:auto` take.
+The approximate minimum degree ordering AMD of SuiteSparse, a `SparseArrays.SymmetricOrdering`:
+it orders the pattern of `B + Bᵀ` for a square pattern `B`, and predicts the fill of the
+Cholesky factor. It is the default symmetric ordering of the solvers written in Julia, which
+take it as their keyword `ordering`; `SparseArrays.sparselu` takes it for `ordering = :amd`
+and `:auto`.
 """
 struct AMDOrdering <: SymmetricOrdering end
 
 """
     SuiteSparse.COLAMDOrdering()
 
-The COLAMD ordering of SuiteSparse, for the keyword `ordering` of `SparseArrays.sparselu`:
-the default column ordering, which `ordering = :colamd` and `:auto` take.
+The column approximate minimum degree ordering COLAMD of SuiteSparse, a
+`SparseArrays.ColumnOrdering`: it orders the columns of a square or rectangular pattern for a
+factorization that pivots on rows freely. It is the default column ordering of the solvers
+written in Julia, which take it as their keyword `ordering`; `SparseArrays.sparselu` takes
+it for `ordering = :colamd` and `:auto`.
 """
 struct COLAMDOrdering <: ColumnOrdering end
 
@@ -66,17 +73,30 @@ function _zerobased!(colptr::Vector{Int}, rowval::Vector{Int}, n::Int)
     return nz
 end
 
+# COLAMD orders an m×n pattern itself, without the padding to a square one of SparseArrays'
+# fallback, and an n×n one as the square form
+ordering_permute!(perm::Vector{Int}, ::COLAMDOrdering, colptr::Vector{Int}, rowval::Vector{Int}) =
+    _colamd_permute!(perm, colptr, rowval, length(perm))
+function ordering_permute!(perm::Vector{Int}, ::COLAMDOrdering, colptr::Vector{Int},
+                           rowval::Vector{Int}, m::Int)
+    n = length(perm)
+    m >= 0 || throw(ArgumentError(lazy"a pattern cannot have $m rows"))
+    length(colptr) == n + 1 ||
+        throw(DimensionMismatch(lazy"a pattern of $n columns needs `colptr` of length $(n + 1), got $(length(colptr))"))
+    return _colamd_permute!(perm, colptr, rowval, m)
+end
+
 # COLAMD overwrites the row indices, which it needs at the length it recommends, and
 # returns the zero-based column order in place of the pointers
-function ordering_permute!(perm::Vector{Int}, ::COLAMDOrdering, colptr::Vector{Int}, rowval::Vector{Int})
+function _colamd_permute!(perm::Vector{Int}, colptr::Vector{Int}, rowval::Vector{Int}, m::Int)
     init_suitesparse()
     n = length(perm)
     nz = _zerobased!(colptr, rowval, n)
-    len = Int(_colamd_recommended(nz, n))
+    len = Int(_colamd_recommended(nz, m, n))
     len == 0 && return nothing
     resize!(rowval, len)
     stats = Vector{Int}(undef, COLAMD_STATS)
-    _colamd!(n, rowval, colptr, stats) == 1 || return nothing
+    _colamd!(m, n, rowval, colptr, stats) == 1 || return nothing
     @inbounds for t in 1:n
         perm[t] = colptr[t] + 1
     end
