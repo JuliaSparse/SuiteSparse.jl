@@ -3,8 +3,9 @@
 # The fill-reducing orderings AMD and COLAMD, which every build of Julia ships as
 # BSD-licensed libraries, for SparseArrays' `sparselu` and any other solver written in Julia,
 # through the ordering interface of SparseArrays. AMD and COLAMD take the pattern
-# zero-based, so each shifts it in place, which the interface allows. They allocate their workspace through SuiteSparse_config, so each
-# routine first sets its allocator to Julia's, as every other caller of the libraries does:
+# zero-based, so each shifts it in place, which the interface allows. They allocate their
+# workspace through SuiteSparse_config, so each routine first sets its allocator to Julia's,
+# as every other caller of the libraries does:
 # a block from `malloc` that is freed with `jl_free` after another task's first solver call
 # corrupts the heap.
 
