@@ -15,7 +15,7 @@ import LinearAlgebra: Factorization, AdjointFactorization, TransposeFactorizatio
 using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
 import .._checkconvertible
-import .._check_workspace_aliasing
+import .._check_workspace_aliasing, .._throwsolverkeywords
 import SparseArrays: nnz, solver_matrixtype, solver_factorize, default_solver, solver_solve!, solver_refactorize!
 using SparseArrays: SparseFactorization
 using SparseArrays: SparseSolver
@@ -407,7 +407,7 @@ The default solver for `lu` of a sparse matrix.
 struct UMFPACKSolver <: SparseSolver end
 
 """
-    lu(A::AbstractSparseMatrixCSC; check = true, q = nothing, control = get_umfpack_control()) -> F::UmfpackLU
+    lu(A::AbstractSparseMatrixCSC; check = true, allowsingular = false, q = nothing, control = get_umfpack_control()) -> F::UmfpackLU
 
 Compute the LU factorization of a sparse matrix `A`.
 
@@ -419,9 +419,16 @@ When `check = true`, an error is thrown if the decomposition fails.
 When `check = false`, responsibility for checking the decomposition's
 validity (via [`issuccess`](@ref)) lies with the user.
 
+By default, as for dense `lu`, a singular matrix is a failure. With `allowsingular = true`
+it is a success: `check = true` does not throw for it, and `issuccess(F; allowsingular = true)`
+is `true`. `F.U` then has zeros on its diagonal, `det(F)` is zero, and `F \\ b` throws a
+`SingularException`.
+
 The column permutation `q` can either be a permutation vector or `nothing`. If no permutation vector
 is provided or `q` is `nothing`, UMFPACK's default is used. If the permutation is not zero-based, a
 zero-based copy is made.
+
+Any other keyword throws an `ArgumentError`.
 
 The `control` vector defaults to the Julia SparseArrays package's default configuration for UMFPACK (NB: this is modified from the UMFPACK defaults to
 disable iterative refinement), but can be changed by passing a vector of length `UMFPACK_CONTROL`, see the UMFPACK manual for possible configurations.
@@ -491,11 +498,13 @@ true
 """
 LinearAlgebra.lu(::AbstractSparseMatrixCSC{Tv,Ti}) where {Tv<:UMFVTypes,Ti<:UMFITypes}
 # documents the method of SparseArrays, which calls the one below
-function solver_factorize(::typeof(lu), ::UMFPACKSolver, S::SparseMatrixCSC{Tv,Ti}; check::Bool = true,
-                          q = nothing, control = get_umfpack_control(Tv, Ti)) where {Tv<:UMFVTypes,Ti<:UMFITypes}
+function solver_factorize(f::typeof(lu), alg::UMFPACKSolver, S::SparseMatrixCSC{Tv,Ti}; check::Bool = true,
+                          allowsingular::Bool = false, q = nothing, control = get_umfpack_control(Tv, Ti),
+                          kws...) where {Tv<:UMFVTypes,Ti<:UMFITypes}
+    isempty(kws) || _throwsolverkeywords(f, alg, kws, (:check, :allowsingular, :q, :control))
     res = UmfpackLU(S; control)
     umfpack_numeric!(res; q)
-    check && (issuccess(res) || throw(LinearAlgebra.SingularException(0)))
+    check && _checksuccess(res, allowsingular)
     return res
 end
 
@@ -511,7 +520,7 @@ default_solver(::typeof(lu),
     ::Type{<:SparseMatrixCSC{<:Union{UMFRealTypes,Complex{<:UMFRealTypes}},<:UMFITypes}}) = UMFPACKSolver()
 
 """
-    lu!(F::UmfpackLU, A::AbstractSparseMatrixCSC; check=true, reuse_symbolic=true, q=nothing) -> F::UmfpackLU
+    lu!(F::UmfpackLU, A::AbstractSparseMatrixCSC; check=true, allowsingular=false, reuse_symbolic=true, q=nothing) -> F::UmfpackLU
 
 Compute the LU factorization of a sparse matrix `A`, reusing the symbolic
 factorization of an already existing LU factorization stored in `F`.
@@ -522,12 +531,15 @@ resized accordingly and the symbolic factorization is computed anew.
 
 When `check = true`, an error is thrown if the decomposition fails.
 When `check = false`, responsibility for checking the decomposition's
-validity (via [`issuccess`](@ref)) lies with the user.
+validity (via [`issuccess`](@ref)) lies with the user. With `allowsingular = true`, a singular
+matrix is a success, as for [`lu`](@ref).
 
 The column permutation `q` can either be a permutation vector or `nothing`. If no permutation vector
 is provided or `q` is `nothing`, UMFPACK's default is used. If the permutation is not zero based, a
 zero based copy is made. A given `q` computes the symbolic factorization anew, whatever
 `reuse_symbolic` is.
+
+Any other keyword throws an `ArgumentError`.
 
 See also [`lu`](@ref)
 
@@ -559,7 +571,8 @@ julia> F \\ ones(2)
 LinearAlgebra.lu!(::UmfpackLU, ::AbstractSparseMatrixCSC)
 # documents the method of SparseArrays, which calls the one below
 function solver_refactorize!(::typeof(lu), F::UmfpackLU{Tv, Ti}, S::AbstractSparseMatrixCSC;
-  check::Bool=true, reuse_symbolic::Bool=true, q=nothing) where {Tv, Ti}
+  check::Bool=true, allowsingular::Bool=false, reuse_symbolic::Bool=true, q=nothing, kws...) where {Tv, Ti}
+    isempty(kws) || _throwsolverkeywords(lu!, UMFPACKSolver(), kws, (:check, :allowsingular, :reuse_symbolic, :q))
     zerobased = getcolptr(S)[1] == 0
     if max(size(S)..., length(getnzval(S))) >= typemax(Ti)
         throw(ArgumentError(lazy"matrix of size $(size(S)) with $(length(getnzval(S))) stored entries does not fit the $Ti indices of $(typeof(F)); use lu(S) instead"))
@@ -593,12 +606,12 @@ function solver_refactorize!(::typeof(lu), F::UmfpackLU{Tv, Ti}, S::AbstractSpar
         resize!(F.nzval, length(getnzval(S)))
         F.nzval .= getnzval(S)
 
-        lu!(F; reuse_symbolic, check, q)
+        lu!(F; reuse_symbolic, check, allowsingular, q)
     end
     return F
 end
 
-function lu!(F::UmfpackLU{Tv, Ti}; check::Bool=true, reuse_symbolic::Bool=true,
+function lu!(F::UmfpackLU{Tv, Ti}; check::Bool=true, allowsingular::Bool=false, reuse_symbolic::Bool=true,
   q=nothing) where {Tv, Ti}
     @lock F.lock begin
         # the permutation is used only by the symbolic factorization
@@ -608,7 +621,7 @@ function lu!(F::UmfpackLU{Tv, Ti}; check::Bool=true, reuse_symbolic::Bool=true,
             F.symbolic = Symbolic{Tv, Ti}(C_NULL)
         end
         umfpack_numeric!(F; reuse_numeric = false, q)
-        check && (issuccess(F) || throw(LinearAlgebra.SingularException(0)))
+        check && _checksuccess(F, allowsingular)
     end
     return F
 end
@@ -1102,7 +1115,11 @@ function nnz(lu::UmfpackLU)
     return Int(lnz + unz)
 end
 
-LinearAlgebra.issuccess(lu::UmfpackLU) = lu.status == UMFPACK_OK
+# with `allowsingular = true`, a singular matrix is a success, as for dense `lu`
+LinearAlgebra.issuccess(lu::UmfpackLU; allowsingular::Bool = false) =
+    lu.status == UMFPACK_OK || (allowsingular && lu.status == UMFPACK_WARNING_singular_matrix)
+_checksuccess(F::UmfpackLU, allowsingular::Bool) =
+    issuccess(F; allowsingular) || throw(LinearAlgebra.SingularException(0))
 
 """
     rcond(F::UmfpackLU) -> Float64

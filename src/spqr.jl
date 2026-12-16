@@ -30,7 +30,7 @@ const ORDERINGS = [ORDERING_FIXED, ORDERING_NATURAL, ORDERING_COLAMD, ORDERING_C
 
 using ..SparseArrays
 using ..SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
-import .._check_workspace_aliasing, ..SparseQMatOperand, ..SparseQVecOperand
+import .._check_workspace_aliasing, .._throwsolverkeywords, ..SparseQMatOperand, ..SparseQVecOperand
 import ..SparseArrays: solver_matrixtype, solver_factorize, default_solver
 using ..SparseArrays: SparseSolver, SparseFactorization
 import ..SparseArrays: solver_solve!
@@ -376,10 +376,16 @@ end
 
 const SPQRDirect = Union{Float64,ComplexF64}
 const SPQRNarrow = Union{Float16,Float32,ComplexF16,ComplexF32}
-solver_factorize(::typeof(qr), ::SPQRSolver, A::SparseMatrixCSC{<:SPQRDirect}; kws...) = _spqr(A; kws...)
-solver_factorize(::typeof(qr), ::SPQRSolver, A::SparseMatrixCSC{T,Ti}; tol=_default_tol(A),
-                 ordering=ORDERING_DEFAULT) where {T<:SPQRNarrow,Ti} =
-    QRSparse{T}(_spqr(convert(SparseMatrixCSC{T<:Real ? Float64 : ComplexF64,Ti}, A); tol, ordering))
+function solver_factorize(f::typeof(qr), alg::SPQRSolver, A::SparseMatrixCSC{<:SPQRDirect};
+                          tol=_default_tol(A), ordering=ORDERING_DEFAULT, kws...)
+    isempty(kws) || _throwsolverkeywords(f, alg, kws, (:tol, :ordering))
+    return _spqr(A; tol, ordering)
+end
+function solver_factorize(f::typeof(qr), alg::SPQRSolver, A::SparseMatrixCSC{T,Ti}; tol=_default_tol(A),
+                          ordering=ORDERING_DEFAULT, kws...) where {T<:SPQRNarrow,Ti}
+    isempty(kws) || _throwsolverkeywords(f, alg, kws, (:tol, :ordering))
+    return QRSparse{T}(_spqr(convert(SparseMatrixCSC{T<:Real ? Float64 : ComplexF64,Ti}, A); tol, ordering))
+end
 solver_matrixtype(::typeof(qr), ::SPQRSolver, ::Type{MT}) where {T<:Union{SPQRDirect,SPQRNarrow},Ti<:CHOLMOD.ITypes,MT<:SparseMatrixCSC{T,Ti}} = MT
 solver_matrixtype(::typeof(qr), ::SPQRSolver, ::Type{<:SparseMatrixCSC{T,Ti}}) where {T,Ti<:CHOLMOD.ITypes} =
     T <: Union{AbstractFloat,Complex{<:AbstractFloat}} ? nothing : SparseMatrixCSC{T <: Complex ? ComplexF64 : Float64,Ti}
