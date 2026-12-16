@@ -24,7 +24,7 @@ import LinearAlgebra: (\), AdjointFactorization, TransposeFactorization,
 
 using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval
-import .._check_workspace_aliasing, .._rdiv_factorization!, .._checkconvertible, .._factorization_rdiv,
+import .._check_workspace_aliasing, .._throwsolverkeywords, .._rdiv_factorization!, .._checkconvertible, .._factorization_rdiv,
     ..SparseSolveRHS, ..SparseRDivLHS, ..SparseMatrixCSCOrView, ..SparseVectorOrView
 import SparseArrays: solver_matrixtype, solver_factorize, default_solver
 using SparseArrays: SparseSolver
@@ -1933,7 +1933,8 @@ true
 LinearAlgebra.cholesky(::Union{SparseMatrixCSC{T}, SparseMatrixCSC{Complex{T}},
                                RealHermSymComplexHerm{T,<:SparseMatrixCSC}}) where {T<:Real}
 # documents the method of SparseArrays, which calls the one below
-solver_factorize(::typeof(cholesky), ::CHOLMODSolver, A::Hermitian; kws...) = cholesky(Sparse(A); kws...)
+solver_factorize(f::typeof(cholesky), alg::CHOLMODSolver, A::Hermitian; kws...) =
+    cholesky(Sparse(A); _cholmodkeywords(f, alg; kws...)...)
 
 function ldlt!(F::Factor{Tv}, A::Sparse{Tv};
                shift::Real=0.0, check::Bool = true) where Tv
@@ -2077,7 +2078,14 @@ faster than `ldlt`, but requires `A` to be positive definite.
 LinearAlgebra.ldlt(::Union{SparseMatrixCSC{T}, SparseMatrixCSC{Complex{T}}, Symmetric{T,<:SparseMatrixCSC{T}},
                            Hermitian{Complex{T},<:SparseMatrixCSC{Complex{T}}}, Hermitian{T,<:SparseMatrixCSC{T}}}) where {T<:Real}
 # documents the method of SparseArrays, which calls the one below
-solver_factorize(::typeof(ldlt), ::CHOLMODSolver, A::Hermitian; kws...) = ldlt(Sparse(A); kws...)
+solver_factorize(f::typeof(ldlt), alg::CHOLMODSolver, A::Hermitian; kws...) =
+    ldlt(Sparse(A); _cholmodkeywords(f, alg; kws...)...)
+# the keywords of `cholesky` and `ldlt` of a `Sparse`
+function _cholmodkeywords(f, alg; shift::Real = 0.0, check::Bool = true,
+                          perm::Union{Nothing,AbstractVector{<:Integer}} = nothing, kws...)
+    isempty(kws) || _throwsolverkeywords(f, alg, kws, (:shift, :check, :perm))
+    return (; shift, check, perm)
+end
 
 # the conversions of `Sparse(A)`
 for f in (:cholesky, :ldlt)

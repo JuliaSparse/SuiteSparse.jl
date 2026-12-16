@@ -118,6 +118,18 @@ end
 end
 end
 
+@testset "a keyword that the solver does not take" begin
+    A = sparse([2.0 1; 1 3])
+    @test_throws "`UMFPACKSolver` takes the keywords `check`" lu(A; perm = [1, 2])
+    @static if COMPREHENSIVE
+        @test_throws "`UMFPACKSolver` takes the keywords" lu!(lu(A), A; perm = [1, 2])
+        @test_throws "`CHOLMODSolver` takes the keywords" cholesky(A; q = [1, 2])
+        @test_throws "`CHOLMODSolver` takes the keywords" ldlt(A; allowsingular = true)
+        @test_throws "`SPQRSolver` takes the keywords" qr(A; check = false)
+        @test_throws "`SPQRSolver` takes the keywords" qr(Float32.(A); check = false)
+    end
+end
+
 @testset "\\ and factorize choose the same method" begin
     square = sparse((@static COMPREHENSIVE ? Float32 : Float64)[4 1 0; 0 4 2; 1 0 4])
     herm = sparse([4.0 1 0; 1 4 1; 0 1 4])

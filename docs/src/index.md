@@ -140,7 +140,12 @@ or a matrix that is itself symmetric or Hermitian. Any other matrix throws an
 
 A failed factorization throws a `PosDefException` (`cholesky`), a `ZeroPivotException`
 (`ldlt`) or a `SingularException` (`lu`). With `check = false` it returns anyway, and
-`issuccess(F)` tells whether it can be used.
+`issuccess(F)` tells whether it can be used. `lu` and `lu!` also take `allowsingular`, as
+dense `lu` does: with `allowsingular = true` a singular matrix is not a failure, and
+`issuccess(F; allowsingular = true)` is `true` for it. Its `det` is zero, and a solve with it
+throws a `SingularException`.
+
+A keyword that a solver does not take throws an `ArgumentError` that names the ones it takes.
 
 ```jldoctest
 julia> N = sparse([1.0 2; 2 1]);

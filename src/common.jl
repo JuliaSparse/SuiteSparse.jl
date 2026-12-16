@@ -18,6 +18,14 @@ decrement(A::AbstractArray) = let y = Array(A)
     y .= y .- oneunit(eltype(A))
 end
 
+# Throws the `ArgumentError` of the solver `alg` for the keywords `kws` of `f`, `kws` not
+# empty, that it does not take, naming those it takes, `names`. Every `solver_factorize` and
+# `solver_refactorize!` collects the keywords it does not name and calls this for them.
+@noinline _throwsolverkeywords(f, alg, kws, names::Tuple{Vararg{Symbol}}) =
+    throw(ArgumentError(LazyString("`", nameof(typeof(alg)), "` takes the keywords ", _keywordlist(names),
+        " of `", f, "`, not ", _keywordlist(keys(kws)))))
+_keywordlist(names) = join(map(n -> string('`', n, '`'), collect(names)), ", ", " and ")
+
 # dense operands of the solvers, which copy an adjoint or transpose
 const StridedVecOrMatMaybeAdjOrTrans{Tv} = Union{StridedVecOrMat{Tv}, AdjOrTrans{Tv,<:StridedVecOrMat}}
 

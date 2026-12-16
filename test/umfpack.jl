@@ -438,6 +438,19 @@ end
         for A in sparse.((Float64[1 2; 0 0], (@static COMPREHENSIVE ? (ComplexF64[1 2; 0 0],) : ())...))
             @test_throws SingularException lu(A)
             @test !issuccess(lu(A; check = false))
+            # as dense `lu(A; allowsingular = true)`, except that a solve throws
+            F = lu(A; allowsingular = true)
+            @test !issuccess(F) && issuccess(F; allowsingular = true)
+            @test det(F) == 0 && logabsdet(F) == (-Inf, 0)
+            @test_throws SingularException F \ [1.0, 1.0]
+        end
+        @static if COMPREHENSIVE
+            # a refactorization takes `allowsingular` too, and a nonsingular matrix is a success
+            F = lu(sparse([2.0 1; 1 3]); allowsingular = true)
+            @test issuccess(F)
+            @test lu!(F, sparse([1.0 2; 2 4]); allowsingular = true) === F
+            @test issuccess(F; allowsingular = true)
+            @test_throws SingularException lu!(F, sparse([1.0 2; 2 4]))
         end
     end
 
