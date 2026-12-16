@@ -270,6 +270,9 @@ end
         x = @inferred M \ b
         @test x isa typeof(Matrix(M) \ b)
         @test x ≈ Matrix(M) \ b rtol = sqrt(eps(real(float(eltype(M)))))
+        # so did `factorize`, which now takes the factorization of `\`
+        F = factorize(M)
+        @test !(F isa BunchKaufman) && F \ b ≈ x
     end
     # a diagonal matrix gives the eltype of the dense solve too
     @test @inferred(Symmetric(sparse(Rational{Int}[4 0; 0 4])) \ Rational{Int}[1, 2]) isa Vector{Float64}
