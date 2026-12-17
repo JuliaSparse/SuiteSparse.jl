@@ -373,6 +373,8 @@ end
         sparse([1:5; 1:5; 1:5], [1:5; 6:10; 10:-1:6], collect(1.0:15), 5, 10)
     @test rank(qr(S; tol=1e-5)) == 5
     @test rank(S; tol=1e-5) == 5
+    F = qr(SparseMatrixCSC{Float64,Int32}(S); tol=1e-5)
+    @test rank(F) === rank(F') === rank(transpose(F)) === 5
     @test all(iszero, (rank(qr(spzeros(10, i))) for i in 1:10))
     @test all(iszero, (rank(spzeros(10, i)) for i in 0:10))
     @test size(qr(spzeros(3, 0))) == (3, 0)

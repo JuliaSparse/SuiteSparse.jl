@@ -1542,7 +1542,7 @@ end
 @testset "rcond (#118)" begin
     D = SparseMatrixCSC{Tv,Ti}(sparse(Diagonal(Tv[1, 2, 4])))
     # exact for a diagonal matrix, and the same estimate from LL' and LDL'
-    @test CHOLMOD.rcond(cholesky(D)) === 0.25
+    @test CHOLMOD.rcond(cholesky(D)) === SparseArrays.rcond(transpose(cholesky(D))) === 0.25
     @test CHOLMOD.rcond(ldlt(D)) === 0.25
     @static if COMPREHENSIVE
     # 1-by-1 and singular special cases

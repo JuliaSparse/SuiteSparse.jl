@@ -33,7 +33,7 @@ using ..SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
 import .._check_workspace_aliasing, .._throwsolverkeywords, ..SparseQMatOperand, ..SparseQVecOperand
 import ..SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default
 using ..SparseArrays: SparseSolver, SparseFactorization
-import ..SparseArrays: sparse_ldiv!
+import ..SparseArrays: sparse_ldiv!, sparse_rank
 struct SPQRSolver <: SparseSolver end
 using ..CHOLMOD
 using ..CHOLMOD: change_stype!, free!
@@ -572,21 +572,9 @@ function Base.show(io::IO, mime::MIME{Symbol("text/plain")}, F::QRSparse)
     show(io, mime, F.pcol)
 end
 
-"""
-    rank(F::QRSparse{Tv,Ti}) -> Ti
-
-Return the numerical rank of the matrix that `F` factorizes, as SPQR found it with the
-`tol` given to [`qr`](@ref SPQR.qr).
-
-# Examples
-```jldoctest
-julia> A = sparse([1.0 1; 1 1; 1 1 + 1e-10]);
-
-julia> rank(qr(A)), rank(qr(A; tol = 1e-8))
-(2, 1)
-```
-"""
-LinearAlgebra.rank(F::QRSparse) = reduce(max, view(getrowval(F.R), 1:nnz(F.R)), init = eltype(getrowval(F.R))(0))
+# the numerical rank of the matrix that `F` factorizes, for the `tol` given to `qr`, which
+# SparseArrays' `rank` of `F`, `F'` and `transpose(F)` returns
+sparse_rank(F::QRSparse) = reduce(max, view(getrowval(F.R), 1:nnz(F.R)), init = eltype(getrowval(F.R))(0))
 
 
 # With a real lhs and complex rhs with the same precision, we can reinterpret
@@ -638,8 +626,6 @@ function Base.show(io::IO, mime::MIME{Symbol("text/plain")}, F::AdjointQRSparse)
     println(io, "\nColumn permutation:")
     show(io, mime, F.pcol)
 end
-
-LinearAlgebra.rank(F::AdjointQRSparse) = rank(parent(F))
 
 # A factorization in a narrower eltype converts to a wider one, as a dense factorization does,
 # so that `\` and `/` solve a right-hand side of that eltype in its precision
@@ -717,7 +703,7 @@ function _ldiv_qr!(X::StridedVecOrMat{T}, F::QRSparse{T}, B::StridedVecOrMat{T},
         throw(DimensionMismatch("size(X) = $(size(X)) but size(B) = $(size(B))"))
     end
 
-    rnk = rank(F)
+    rnk = sparse_rank(F)
     m = size(F, 1)
     n = size(F, 2)
 
@@ -821,7 +807,7 @@ function _ldiv_qr!(X::StridedVecOrMat{T}, Fadj::AdjointQRSparse{T}, B::StridedVe
         throw(DimensionMismatch("size(X) = $(size(X)) but size(B) = $(size(B))"))
     end
 
-    rnk = rank(F)
+    rnk = sparse_rank(F)
 
     # With A[prow, pcol] == Q*R we have A' == Pcol*R'*Q'*Prow, so x = Prow'*Q*(R' \ Pcol'*b)
     W = _get_ldiv_workspace(workspace, F, B)

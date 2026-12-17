@@ -459,7 +459,7 @@ end
     @testset "rcond (#118) for $Tv, $Ti" for Tv in ELTYPES, Ti in ITYPES
         # the number is min/max of |diag(U)| of the row-scaled matrix UMFPACK factorized
         F = lu(SparseMatrixCSC{Tv,Ti}(sparse(Tv[1 3; 0 1])))
-        @test UMFPACK.rcond(F) === 0.25
+        @test UMFPACK.rcond(F) === SparseArrays.rcond(F') === 0.25
         @test UMFPACK.rcond(F) === minimum(abs, diag(F.U)) / maximum(abs, diag(F.U))
         # row scaling is on by default, so a diagonal matrix is perfectly conditioned
         @test UMFPACK.rcond(lu(SparseMatrixCSC{Tv,Ti}(sparse(Diagonal(Tv[1, 2, 4]))))) === 1.0

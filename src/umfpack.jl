@@ -17,7 +17,7 @@ using SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
 import .._checkconvertible
 import .._check_workspace_aliasing, .._throwsolverkeywords
 import SparseArrays: nnz, sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_refactorize!,
-    sparse_det, sparse_logabsdet
+    sparse_det, sparse_logabsdet, sparse_rcond
 using SparseArrays: SparseFactorization
 using SparseArrays: SparseSolver
 
@@ -1138,6 +1138,7 @@ is neither an upper nor a lower bound on `1 / cond(A, 2)`. Use it to detect a
 singular or badly pivoted factorization, not to measure conditioning.
 
 Returns `0` if the matrix is singular, and `1` if the matrix is 1-by-1.
+`SparseArrays.rcond(F)` returns the same, also for `F'` and `transpose(F)`.
 
 # Examples
 ```jldoctest
@@ -1157,6 +1158,7 @@ function rcond(F::UmfpackLU)
     _ensure_numeric!(F)
     return F.info[JL_UMFPACK_RCOND]
 end
+sparse_rcond(F::UmfpackLU) = rcond(F)
 
 ### Solve with Factorization
 

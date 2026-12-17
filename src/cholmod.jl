@@ -26,7 +26,7 @@ using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval
 import .._throwsolverkeywords, ..SparseSolveRHS
 import SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_ldiv,
-    sparse_refactorize!, sparse_logabsdet, sparse_det
+    sparse_refactorize!, sparse_logabsdet, sparse_det, sparse_rcond
 using SparseArrays: SparseSolver, SparseFactorization
 struct CHOLMODSolver <: SparseSolver end
 export
@@ -2586,6 +2586,7 @@ factorization, not to measure conditioning accurately. The LU counterpart is
 
 Returns `0` if the matrix is singular or the factor has a zero or `NaN` on its
 diagonal, and `1` if the matrix is 1-by-1. `NaN` is never returned.
+`SparseArrays.rcond(F)` returns the same, also for `F'` and `transpose(F)`.
 
 # Examples
 ```jldoctest
@@ -2602,6 +2603,7 @@ julia> SuiteSparse.CHOLMOD.rcond(cholesky(sparse(Diagonal([1.0, 0.0])); check=fa
 ```
 """
 rcond
+sparse_rcond(F::Factor) = rcond(F)
 
 function issuccess(F::Factor)
     s = unsafe_load(pointer(F))
