@@ -231,10 +231,8 @@ SuiteSparse.CHOLMOD.cholesky(::Union{SparseArrays.SparseMatrixCSC{T}, SparseArra
 SuiteSparse.CHOLMOD.cholesky!(::SuiteSparse.CHOLMOD.Factor, ::SparseArrays.SparseMatrixCSC{Float64})
 SuiteSparse.CHOLMOD.ldlt(::Union{SparseArrays.SparseMatrixCSC{T}, SparseArrays.SparseMatrixCSC{Complex{T}}, SparseArrays.LinearAlgebra.Symmetric{T,<:SparseArrays.SparseMatrixCSC{T}}, SparseArrays.LinearAlgebra.Hermitian{Complex{T},<:SparseArrays.SparseMatrixCSC{Complex{T}}}, SparseArrays.LinearAlgebra.Hermitian{T,<:SparseArrays.SparseMatrixCSC{T}}}) where {T<:Real}
 SuiteSparse.CHOLMOD.ldlt!(::SuiteSparse.CHOLMOD.Factor, ::SparseArrays.SparseMatrixCSC{Float64})
-SuiteSparse.CHOLMOD.lowrankupdate(::SuiteSparse.CHOLMOD.Factor, ::AbstractArray)
-SuiteSparse.CHOLMOD.lowrankupdate!(::SuiteSparse.CHOLMOD.Factor{Float64}, ::AbstractArray)
-SuiteSparse.CHOLMOD.lowrankdowndate(::SuiteSparse.CHOLMOD.Factor, ::AbstractArray)
-SuiteSparse.CHOLMOD.lowrankdowndate!(::SuiteSparse.CHOLMOD.Factor{Float64}, ::AbstractArray)
+SparseArrays.sparse_lowrankupdate!(::SuiteSparse.CHOLMOD.Factor{Tv,Ti}, ::SparseArrays.SparseMatrixCSC{Tv,Ti}) where {Tv<:SuiteSparse.CHOLMOD.VTypes,Ti}
+SparseArrays.sparse_lowrankdowndate!(::SuiteSparse.CHOLMOD.Factor{Tv,Ti}, ::SparseArrays.SparseMatrixCSC{Tv,Ti}) where {Tv<:SuiteSparse.CHOLMOD.VTypes,Ti}
 SuiteSparse.CHOLMOD.rcond
 SuiteSparse.CHOLMOD.CholmodWS
 ```

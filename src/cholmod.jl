@@ -19,14 +19,14 @@ using LinearAlgebra
 using LinearAlgebra: RealHermSymComplexHerm, AdjOrTrans, AdjOrTransAbsMat, HermOrSym
 import LinearAlgebra: (\), AdjointFactorization, TransposeFactorization,
                  cholesky, cholesky!, det, diag, ishermitian, isposdef,
-                 issuccess, issymmetric, ldiv!, ldlt, ldlt!, logdet,
-                 lowrankdowndate, lowrankdowndate!, lowrankupdate, lowrankupdate!
+                 issuccess, issymmetric, ldiv!, ldlt, ldlt!, logdet
 
 using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval
 import .._throwsolverkeywords, ..SparseSolveRHS
 import SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_ldiv,
-    sparse_refactorize!, sparse_logabsdet, sparse_det, sparse_rcond, sparse_workspace
+    sparse_refactorize!, sparse_logabsdet, sparse_det, sparse_rcond, sparse_workspace,
+    sparse_lowrankupdate!, sparse_lowrankdowndate!
 using SparseArrays: SparseSolver, SparseFactorization
 struct CHOLMODSolver <: SparseSolver end
 export
@@ -410,8 +410,8 @@ diagonal), can be materialized. `sparse(F)` reconstructs the factorized matrix.
 `F` supports `\\`, `/`, `ldiv!`, [`det`](@ref), [`logdet`](@ref), `logabsdet`, [`diag`](@ref),
 [`issuccess`](@ref), `nnz`, `copy`, [`CHOLMOD.rcond`](@ref SuiteSparse.CHOLMOD.rcond),
 refactorization with [`cholesky!`](@ref CHOLMOD.cholesky!) and `ldlt!`, and
-the low-rank modifications [`lowrankdowndate`](@ref CHOLMOD.lowrankdowndate)
-and `lowrankupdate`. `copy(F)` and `deepcopy(F)` return an independent factorization:
+the low-rank modifications `lowrankupdate`, `lowrankdowndate` and their in-place forms
+(see [`SparseArrays.sparse_lowrankupdate!`](@ref)). `copy(F)` and `deepcopy(F)` return an independent factorization:
 nothing done to one affects the other.
 
 CHOLMOD owns the memory, which is released by a finalizer. The pointer is null after
@@ -2128,73 +2128,14 @@ factor will be `L*L' == P*A*P' + C'*C`
 """
 lowrankupdowndate!
 
-#Helper functions for rank updates
-# `V[p, :]` would silently drop the rows of `V` beyond `length(p)`
-function lowrank_checksize(V::AbstractArray, p)
-    size(V, 1) == length(p) || throw(DimensionMismatch(
-        "the factorization is of a matrix with $(length(p)) rows, but the update has $(size(V, 1))"))
-end
-lowrank_reorder(V::AbstractArray, p, Tv, Ti) = (lowrank_checksize(V, p); Sparse{Tv, Ti}(sparse(V[p, :])))
 """
-    lowrankupdate!(F::CHOLMOD.Factor, C::AbstractArray)
+    SparseArrays.sparse_lowrankupdate!(F::CHOLMOD.Factor, C::SparseMatrixCSC) -> F
 
-Update an `LDLt` or `LLt` Factorization `F` of `A` to a factorization of `A + C*C'`.
-
-`LLt` factorizations are converted to `LDLt`.
-
-Only real factorizations are supported; CHOLMOD cannot update or downdate a complex one.
-
-See also [`lowrankupdate`](@ref), [`lowrankdowndate`](@ref), [`lowrankdowndate!`](@ref).
-
-# Examples
-```jldoctest
-julia> A = sparse([4.0 1 0; 1 4 1; 0 1 4]); c = [1.0, 0.0, 2.0]; b = [1.0, 2.0, 3.0];
-
-julia> F = cholesky(A);
-
-julia> lowrankupdate!(F, c);
-
-julia> F \\ b ≈ (A + c * c') \\ b
-true
-```
-"""
-function lowrankupdate!(F::Factor{Tv, Ti}, V::AbstractArray) where {Tv<:VTypes, Ti}
-    @lock F.lock begin
-        #Reorder and copy V to account for permutation
-        C = lowrank_reorder(V, get_perm(F), Tv, Ti)
-        lowrankupdowndate!(F, C, Cint(1))
-    end
-end
-
-"""
-    lowrankdowndate!(F::CHOLMOD.Factor, C::AbstractArray)
-
-Update an `LDLt` or `LLt` Factorization `F` of `A` to a factorization of `A - C*C'`.
-
-`LLt` factorizations are converted to `LDLt`.
-
-Only real factorizations are supported; CHOLMOD cannot update or downdate a complex one.
-
-See also [`lowrankdowndate`](@ref), [`lowrankupdate`](@ref), [`lowrankupdate!`](@ref).
-"""
-function lowrankdowndate!(F::Factor{Tv, Ti}, V::AbstractArray) where {Tv<:VTypes, Ti}
-    @lock F.lock begin
-        #Reorder and copy V to account for permutation
-        C = lowrank_reorder(V, get_perm(F), Tv, Ti)
-        lowrankupdowndate!(F, C, Cint(0))
-    end
-end
-
-"""
-    lowrankupdate(F::CHOLMOD.Factor, C::AbstractArray) -> FF::CHOLMOD.Factor
-
-Get an `LDLt` Factorization of `A + C*C'` given an `LDLt` or `LLt` factorization `F` of `A`.
-
-The returned factor is always an `LDLt` factorization.
-
-Only real factorizations are supported; CHOLMOD cannot update or downdate a complex one.
-
-See also [`lowrankupdate!`](@ref), [`lowrankdowndate`](@ref), [`lowrankdowndate!`](@ref).
+Update `F`, the factorization of `A`, in place into one of `A + C*C'` with CHOLMOD's
+`cholmod_updown`, which `lowrankupdate!(F, C)` and `lowrankupdate(F, C)` call for any
+vector or matrix `C`. The result is always a simplicial LDLᵀ factorization: an LLᵀ or
+supernodal one is converted. Only real factorizations are supported; CHOLMOD cannot update
+or downdate a complex one.
 
 # Examples
 ```jldoctest
@@ -2206,30 +2147,40 @@ julia> G = lowrankupdate(F, c);
 
 julia> G \\ b ≈ (A + c * c') \\ b, lowrankdowndate(G, c) \\ b ≈ A \\ b
 (true, true)
+
+julia> lowrankupdate!(F, c);
+
+julia> F \\ b ≈ (A + c * c') \\ b
+true
 ```
 """
-lowrankupdate(F::Factor{Tv}, V::AbstractArray{Tv2}) where {Tv, Tv2} =
-    lowrankupdate!(
-        change_xdtype(F, promote_type(Tv, Tv2)),
-        convert(AbstractArray{promote_type(Tv, Tv2)}, V)
-    )
+function sparse_lowrankupdate!(F::Factor{Tv,Ti}, C::SparseMatrixCSC{Tv,Ti}) where {Tv<:VTypes,Ti}
+    check_real_updown(F)
+    @lock F.lock lowrankupdowndate!(F, Sparse{Tv,Ti}(C[get_perm(F), :]), Cint(1))
+    return F
+end
 
 """
-    lowrankdowndate(F::CHOLMOD.Factor, C::AbstractArray) -> FF::CHOLMOD.Factor
+    SparseArrays.sparse_lowrankdowndate!(F::CHOLMOD.Factor, C::SparseMatrixCSC) -> F
 
-Get an `LDLt` Factorization of `A - C*C'` given an `LDLt` or `LLt` factorization `F` of `A`.
+Downdate `F`, the factorization of `A`, in place into one of `A - C*C'` with CHOLMOD's
+`cholmod_updown`, which `lowrankdowndate!(F, C)` and `lowrankdowndate(F, C)` call for any
+vector or matrix `C`. The result is a simplicial LDLᵀ factorization, as for
+[`SparseArrays.sparse_lowrankupdate!`](@ref SparseArrays.sparse_lowrankupdate!(::SuiteSparse.CHOLMOD.Factor{Tv,Ti}, ::SparseArrays.SparseMatrixCSC{Tv,Ti}) where {Tv<:SuiteSparse.CHOLMOD.VTypes,Ti}),
+and only real factorizations are supported.
 
-The returned factor is always an `LDLt` factorization.
-
-Only real factorizations are supported; CHOLMOD cannot update or downdate a complex one.
-
-See also [`lowrankdowndate!`](@ref), [`lowrankupdate`](@ref), [`lowrankupdate!`](@ref).
+A downdate of a positive definite `A` can leave a matrix that is not. An indefinite
+`A - C*C'` is factorized as LDLᵀ, with negative entries in `D`, in the fill-reducing order
+that `F` was computed in for `A`. In that order the factorization can meet a zero or a tiny
+pivot, and then solve inaccurately, even where `A - C*C'` is nonsingular; factorize it anew
+with `ldlt` when it may have become indefinite. A singular result is not detected:
+`issuccess(F)` stays `true`, but solves give entries that are `Inf` or `NaN`.
 """
-lowrankdowndate(F::Factor{Tv}, V::AbstractArray{Tv2}) where {Tv, Tv2} =
-lowrankdowndate!(
-    change_xdtype(F, promote_type(Tv, Tv2)),
-    convert(AbstractArray{promote_type(Tv, Tv2)}, V)
-)
+function sparse_lowrankdowndate!(F::Factor{Tv,Ti}, C::SparseMatrixCSC{Tv,Ti}) where {Tv<:VTypes,Ti}
+    check_real_updown(F)
+    @lock F.lock lowrankupdowndate!(F, Sparse{Tv,Ti}(C[get_perm(F), :]), Cint(0))
+    return F
+end
 
 ## Solvers
 
