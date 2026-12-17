@@ -25,12 +25,11 @@ Sparse factorizations call SuiteSparse:
 
 UMFPACK works in `Float64` and `ComplexF64` with `Int32` or `Int64` indices, and `lu`
 converts `Float16`, `Float32`, integer and rational matrices, real or complex, to these.
-Any other matrix, such as one of `BigFloat`, of dual numbers or of fixed-point numbers, or
-one with another index type, is factorized in Julia, in its own arithmetic: `lu` returns a
-`LinearAlgebra.LU` with sparse factors, computed with partial pivoting and no
-fill-reducing column ordering, while `\` and `factorize` use
-[`SparseArrays.sparselu`](@ref), which orders the matrix to reduce fill. Builds without the
-GPL-licensed libraries do so for every sparse matrix.
+Any other matrix, such as one of `BigFloat`, dual numbers or fixed-point numbers, or one
+with another index type, is factorized in Julia, in its own arithmetic, by
+[`SparseArrays.sparselu`](@ref), which orders the matrix to reduce fill. `lu` returns its
+`SparseArrays.SparseLU`, and `\` and `factorize` use it too. Builds without the GPL-licensed
+libraries do this for every sparse matrix.
 
 For a sparse `A` and a dense `b`, `A \ b` picks a method from the structure of `A` and
 returns a dense result. `factorize(A)` makes the same choice and returns the
