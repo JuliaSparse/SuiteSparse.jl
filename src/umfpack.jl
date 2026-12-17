@@ -16,7 +16,8 @@ using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
 import .._checkconvertible
 import .._check_workspace_aliasing, .._throwsolverkeywords
-import SparseArrays: nnz, sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_refactorize!
+import SparseArrays: nnz, sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_refactorize!,
+    sparse_det, sparse_logabsdet
 using SparseArrays: SparseFactorization
 using SparseArrays: SparseSolver
 
@@ -866,7 +867,7 @@ for itype in UmfpackIndexTypes
                 C_NULL, lu.numeric, lu.control, workspace.info, workspace.Wi, workspace.W)
             return x
         end
-        function det(lu::UmfpackLU{Float64,$itype})
+        function sparse_det(lu::UmfpackLU{Float64,$itype})
             checksquare(lu)
             mx = Ref{Float64}(zero(Float64))
             _ensure_numeric!(lu)
@@ -874,7 +875,7 @@ for itype in UmfpackIndexTypes
             mx[]
         end
 
-        function det(lu::UmfpackLU{ComplexF64,$itype})
+        function sparse_det(lu::UmfpackLU{ComplexF64,$itype})
             mx = Ref{Float64}(zero(Float64))
             mz = Ref{Float64}(zero(Float64))
             checksquare(lu)
@@ -882,7 +883,7 @@ for itype in UmfpackIndexTypes
             _det_status($det_z(mx, mz, C_NULL, lu.numeric, C_NULL))
             complex(mx[], mz[])
         end
-        function logabsdet(F::UmfpackLU{T, $itype}) where {T<:Union{Float64,ComplexF64}} # return log(abs(det)) and sign(det)
+        function sparse_logabsdet(F::UmfpackLU{T, $itype}) where {T<:Union{Float64,ComplexF64}} # return log(abs(det)) and sign(det)
             n = checksquare(F)
             _ensure_numeric!(F)
             issuccess(F) || return log(zero(real(T))), zero(T)

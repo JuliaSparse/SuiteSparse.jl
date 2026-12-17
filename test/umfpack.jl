@@ -203,6 +203,8 @@ end
             @test (Diagonal(Rs) * A)[p,q] ≈ L * U
 
             @test det(lua) ≈ det(Array(A))
+            # and of the adjoint, through SparseArrays' determinants of a `SparseFactorization`
+            @test det(lua') ≈ det(Array(A)')
             logdet_lua, sign_lua = logabsdet(lua)
             logdet_A, sign_A = logabsdet(Array(A))
             @test logdet_lua ≈ logdet_A

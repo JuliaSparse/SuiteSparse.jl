@@ -26,7 +26,7 @@ using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval
 import .._throwsolverkeywords, ..SparseSolveRHS
 import SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_ldiv,
-    sparse_refactorize!
+    sparse_refactorize!, sparse_logabsdet, sparse_det
 using SparseArrays: SparseSolver, SparseFactorization
 struct CHOLMODSolver <: SparseSolver end
 export
@@ -2545,7 +2545,7 @@ function diag(F::Factor{Tv, Ti}) where {Tv, Ti}
     res
 end
 
-function LinearAlgebra.logabsdet(F::Factor{Tv}) where Tv<:VTypes
+function sparse_logabsdet(F::Factor{Tv}) where Tv<:VTypes
     f = unsafe_load(pointer(F))
     res = zero(real(Tv))
     sgn = one(real(Tv))
@@ -2562,13 +2562,8 @@ function LinearAlgebra.logabsdet(F::Factor{Tv}) where Tv<:VTypes
     return res, Tv(sgn)
 end
 
-function logdet(F::Factor)
-    d, s = logabsdet(F)
-    return d + log(s)
-end
-
-function det(F::Factor{Tv}) where Tv
-    d, s = logabsdet(F)
+function sparse_det(F::Factor{Tv}) where Tv
+    d, s = sparse_logabsdet(F)
     # the sign is real; a complex one would turn an overflowing det into Inf + NaN*im
     return Tv(real(s) * exp(d))
 end
