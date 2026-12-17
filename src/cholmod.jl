@@ -20,14 +20,14 @@ using LinearAlgebra: RealHermSymComplexHerm, AdjOrTrans, AdjOrTransAbsMat, HermO
 import LinearAlgebra: (\), AdjointFactorization, TransposeFactorization,
                  cholesky, cholesky!, det, diag, ishermitian, isposdef,
                  issuccess, issymmetric, ldiv!, ldlt, ldlt!, logdet,
-                 lowrankdowndate, lowrankdowndate!, lowrankupdate, lowrankupdate!, rdiv!
+                 lowrankdowndate, lowrankdowndate!, lowrankupdate, lowrankupdate!
 
 using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval
-import .._check_workspace_aliasing, .._throwsolverkeywords, .._rdiv_factorization!, .._checkconvertible, .._factorization_rdiv,
-    ..SparseSolveRHS, ..SparseRDivLHS, ..SparseMatrixCSCOrView, ..SparseVectorOrView
-import SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default
-using SparseArrays: SparseSolver
+import .._throwsolverkeywords, ..SparseSolveRHS
+import SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_ldiv,
+    sparse_refactorize!
+using SparseArrays: SparseSolver, SparseFactorization
 struct CHOLMODSolver <: SparseSolver end
 export
     Dense,
@@ -382,7 +382,7 @@ end
 # Factor stores its own temporary CHOLMOD Y/E buffers for use in ldiv!
 # and pre-allocates cholmod_dense_struct wrappers
 """
-    CHOLMOD.Factor{Tv,Ti} <: Factorization{Tv}
+    CHOLMOD.Factor{Tv,Ti} <: SparseArrays.SparseFactorization{Tv,Ti}
 
 The Cholesky (`LL'`) or `LDL'` factorization of a sparse symmetric or Hermitian matrix,
 returned by [`cholesky`](@ref CHOLMOD.cholesky) and
@@ -434,7 +434,7 @@ julia> F \\ [6.0, -1.0] ≈ [1.0, 1.0]
 true
 ```
 """
-mutable struct Factor{Tv<:VTypes, Ti<:ITypes} <: Factorization{Tv}
+mutable struct Factor{Tv<:VTypes, Ti<:ITypes} <: SparseFactorization{Tv,Ti}
     ptr::Ptr{cholmod_factor}
     lock::ReentrantLock
     function Factor{Tv, Ti}(ptr::Ptr{cholmod_factor}, register_finalizer = true) where {Tv, Ti}
@@ -1715,6 +1715,16 @@ function check_refactor_size(F::Factor, A::Sparse)
         "matrix has size $(size(A)), but the factorization has size $(size(F))"))
     return nothing
 end
+# `sparse_refactorize!` of a `Factor` takes the Hermitian matrix that SparseArrays passes, of
+# the element and index types of the caller's, which `Sparse{Tv,Ti}` converts to those of `F`
+const _CholmodRefactorMatrix = Hermitian{<:Union{Real,Complex{<:Real}},<:SparseMatrixCSC}
+# the keywords of `cholesky!` and `ldlt!` of a `Sparse`; CHOLMOD always reuses the analysis of
+# the pattern of the matrix that `F` factorized
+function _cholmodrefactorkeywords(f, f!; shift::Real = 0.0, check::Bool = true, reuse_symbolic::Bool = true, kws...)
+    isempty(kws) || _throwsolverkeywords(f!, CHOLMODSolver(), kws, (:shift, :check, :reuse_symbolic))
+    reuse_symbolic || throw(ArgumentError(lazy"`$(f!)` of a `CHOLMOD.Factor` reuses its analysis of the pattern. Compute a new factorization with `$f` to analyze the pattern anew."))
+    return (; shift, check)
+end
 
 ## Compute that symbolic factorization only
 function symbolic(A::Sparse{<:VTypes, Ti};
@@ -1774,6 +1784,10 @@ have the type tag, it must itself be symmetric or Hermitian.
 `A` must have the sparsity pattern of the matrix that `F` was computed from, since only
 the numerical factorization is redone.
 
+It takes the keywords `shift` and `check` of [`cholesky`](@ref), and `reuse_symbolic = true`,
+as it always reuses the analysis of the pattern in `F`; it throws an `ArgumentError` for
+`reuse_symbolic = false` and for any other keyword.
+
 See also [`cholesky`](@ref).
 
 # Examples
@@ -1794,13 +1808,11 @@ true
     Input matrices not of those element types will
     be converted to these types as appropriate.
 """
-cholesky!(F::Factor{Tv, Ti}, A::Union{SparseMatrixCSC{T},
-          SparseMatrixCSC{Complex{T}},
-          Symmetric{T,<:SparseMatrixCSC{T}},
-          Hermitian{Complex{T},<:SparseMatrixCSC{Complex{T}}},
-          Hermitian{T,<:SparseMatrixCSC{T}}};
-          shift = 0.0, check::Bool = true) where {Tv, Ti, T<:Real} =
-    cholesky!(F, Sparse{Tv, Ti}(A); shift = shift, check = check)
+LinearAlgebra.cholesky!(::Factor, ::Union{SparseMatrixCSC{T}, SparseMatrixCSC{Complex{T}},
+                                          RealHermSymComplexHerm{T,<:SparseMatrixCSC}}) where {T<:Real}
+# documents the method of SparseArrays, which calls the one below
+sparse_refactorize!(::typeof(cholesky), F::Factor{Tv,Ti}, A::_CholmodRefactorMatrix; kws...) where {Tv,Ti} =
+    cholesky!(F, Sparse{Tv,Ti}(A); _cholmodrefactorkeywords(cholesky, cholesky!; kws...)...)
 
 function cholesky(A::Sparse; shift::Real=0.0, check::Bool = true,
     perm::Union{Nothing,AbstractVector{<:Integer}}=nothing)
@@ -1959,6 +1971,10 @@ have the type tag, it must itself be symmetric or Hermitian.
 `A` must have the sparsity pattern of the matrix that `F` was computed from, since only
 the numerical factorization is redone.
 
+It takes the keywords `shift` and `check` of [`ldlt`](@ref), and `reuse_symbolic = true`, as
+it always reuses the analysis of the pattern in `F`; it throws an `ArgumentError` for
+`reuse_symbolic = false` and for any other keyword.
+
 See also [`ldlt`](@ref).
 
 # Examples
@@ -1979,13 +1995,11 @@ true
     Input matrices not of those element types will
     be converted to these types as appropriate.
 """
-ldlt!(F::Factor{Tv, Ti}, A::Union{SparseMatrixCSC{T},
-    SparseMatrixCSC{Complex{T}},
-    Symmetric{T, <:SparseMatrixCSC{T}},
-    Hermitian{Complex{T}, <:SparseMatrixCSC{Complex{T}}},
-    Hermitian{T, <:SparseMatrixCSC{T}}};
-    shift = 0.0, check::Bool = true) where {Tv, Ti, T<:Real} =
-    ldlt!(F, Sparse{Tv, Ti}(A), shift = shift, check = check)
+LinearAlgebra.ldlt!(::Factor, ::Union{SparseMatrixCSC{T}, SparseMatrixCSC{Complex{T}},
+                                      RealHermSymComplexHerm{T,<:SparseMatrixCSC}}) where {T<:Real}
+# documents the method of SparseArrays, which calls the one below
+sparse_refactorize!(::typeof(ldlt), F::Factor{Tv,Ti}, A::_CholmodRefactorMatrix; kws...) where {Tv,Ti} =
+    ldlt!(F, Sparse{Tv,Ti}(A); _cholmodrefactorkeywords(ldlt, ldlt!; kws...)...)
 
 function ldlt(A::Sparse; shift::Real=0.0, check::Bool = true,
     perm::Union{Nothing,AbstractVector{<:Integer}}=nothing)
@@ -2303,39 +2317,27 @@ _widenindex(X::SparseVector{Tv,Ti}, ::Type{TiB}) where {Tv,Ti,TiB} =
 _widenindex(X::SparseMatrixCSC{Tv,Ti}, ::Type{TiB}) where {Tv,Ti,TiB} =
     convert(SparseMatrixCSC{Tv,promote_type(Ti,TiB)}, X)
 
-# `F` and `F'` solve the same system, with `F` itself, as the factorized matrix is Hermitian.
-const FactorOrAdjoint = Union{Factor,AdjointFactorization{<:Any,<:Factor}}
+# `F`, `F'` and, for a real `F`, `transpose(F)` solve the same system, with `F` itself, as the
+# factorized matrix is Hermitian.
+const FactorSameSystem = Union{Factor,AdjointFactorization{<:Any,<:Factor},TransposeFactorization{<:Real,<:Factor}}
+_factor(L::Factor) = L
+_factor(L::FactorSameSystem) = parent(L)
 
-# The methods for `F`, `F'` and a factor component of `F` share the conversion of a strided
-# or a sparse right-hand side. `F` and `F'` have separate methods for a `Dense` and a complex
-# right-hand side, as a union would be ambiguous with the strided methods below, and `F'`
-# has its own strided method, which a union would make ambiguous with its method for any
-# other adjoint or transpose right-hand side.
-(\)(L::Union{Factor,FactorComponent{<:VTypes}}, B::StridedVecOrMatMaybeAdjOrTrans) = strided_solve(L, B)
-(\)(L::Union{Factor,FactorComponent}, B::SparseVectorOrMatrixCSC) = _sparse_solution(B, L \ _sparse_rhs(B))
-(\)(L::Union{Factor,FactorComponent}, B::AdjOrTrans{<:Any,<:SparseMatrixCSC}) = L \ copy(B)
+# `F`, `F'` and `transpose(F)` take `\`, `/`, `ldiv!` and `rdiv!` with Julia arrays from
+# SparseArrays, as a `SparseFactorization`, through `sparse_ldiv!` and `sparse_ldiv` below. A
+# factor component, and CHOLMOD's own `Dense` and `Sparse` right-hand sides, keep these.
+(\)(L::FactorComponent{<:VTypes}, B::StridedVecOrMatMaybeAdjOrTrans) = strided_solve(L, B)
+(\)(L::FactorComponent, B::SparseVectorOrMatrixCSC) = _sparse_solution(B, L \ _sparse_rhs(B))
+(\)(L::FactorComponent, B::AdjOrTrans{<:Any,<:SparseMatrixCSC}) = L \ copy(B)
 # any other sparse right-hand side, such as a view, is copied once into a `SparseMatrixCSC`
-# or a `SparseVector`; `F'` copies an adjoint or transpose one in its method below
-(\)(L::Union{Factor,FactorComponent}, B::SparseSolveRHS) = L \ sparse(B)
-(\)(L::AdjointFactorization{<:Any,<:Factor}, B::Union{SparseMatrixCSCOrView,SparseVectorOrView}) = parent(L) \ B
-Base.:/(B::SparseRDivLHS, F::FactorOrAdjoint) = _factorization_rdiv(B, F)
+# or a `SparseVector`
+(\)(L::FactorComponent, B::SparseSolveRHS) = L \ sparse(B)
 
 const FactorComponentRHS = Union{StridedVecOrMatMaybeAdjOrTrans, SparseVectorOrMatrixCSC, AdjOrTrans{<:Any,<:SparseMatrixCSC}}
 \(adjL::Adjoint{<:Any,<:FactorComponent}, B::FactorComponentRHS) = (L = parent(adjL); adjoint(L)\B)
 
-(\)(L::Factor{T}, B::Dense{T2}) where {T<:VTypes, T2<:VTypes} = solve(CHOLMOD_A, L, B)
-# The explicit typevars avoid an ambiguity with `\(::Factorization{T}, ::VecOrMat{Complex{T}})`
-# in LinearAlgebra/factorization.jl, which is otherwise neither more nor less specific than
-# the strided method above.
-(\)(L::Factor{T}, B::VecOrMat{Complex{T}}) where {T<:VRealTypes} = strided_solve(L, B)
-(\)(L::FactorOrAdjoint, B::Sparse) = spsolve(CHOLMOD_A, L isa Factor ? L : parent(L), B)
-
-# the eltype restriction is necessary for disambiguation with the B::StridedMatrix below
-\(adjL::AdjointFactorization{<:VTypes,<:Factor}, B::Dense) = (L = parent(adjL); solve(CHOLMOD_A, L, B))
-# These mirror the `Factor` methods above, `VecOrMat` tie-breaker included.
-\(adjL::AdjointFactorization{<:VTypes,<:Factor}, B::StridedVecOrMatMaybeAdjOrTrans) = strided_solve(adjL, B)
-(\)(adjL::AdjointFactorization{T,<:Factor}, B::VecOrMat{Complex{T}}) where {T<:VRealTypes} = strided_solve(adjL, B)
-(\)(adjL::AdjointFactorization{<:VTypes,<:Factor}, B::AdjOrTransAbsMat) = adjL \ copy(B)
+(\)(L::FactorSameSystem, B::Dense) = solve(CHOLMOD_A, _factor(L), B)
+(\)(L::FactorSameSystem, B::Sparse) = spsolve(CHOLMOD_A, _factor(L), B)
 
 # Julia array -> fill dense_b fields and return pointer to it
 # CHOLMOD Dense object -> struct is already set up by CHOLMOD, return b.ptr directly
@@ -2444,97 +2446,66 @@ for TI in IndexTypes
     end
 end
 
-# `F`, `F'` and `transpose(F)`, for a factor of eltype `T` and index type `Ti`.
-const FactorOrAdjTrans{T,Ti} = Union{Factor{T,Ti},AdjointFactorization{T,<:Factor{T,Ti}},
-                                     TransposeFactorization{T,<:Factor{T,Ti}}}
-
-# The output is strided, or an adjoint or transpose of a strided array, and the right-hand
-# side is any array. The methods for a vector and for a matrix resolve ambiguities with
-# LinearAlgebra's `ldiv!(Y, ::Factorization, B)`.
-for (TX, TB) in ((:StridedVecOrMatMaybeAdjOrTrans, :AbstractVecOrMat), (:StridedVector, :AbstractVector),
-                 (:StridedVecOrMatMaybeAdjOrTrans, :AbstractMatrix))
-    @eval ldiv!(X::$TX, L::FactorOrAdjTrans{<:Any,Ti}, B::$TB;
-                workspace::Union{Nothing,CholmodWS{Ti}} = nothing) where {Ti} = _ldiv_factor!(X, L, B, workspace)
-end
-ldiv!(L::FactorOrAdjTrans{<:Any,Ti}, B::StridedVecOrMatMaybeAdjOrTrans;
-      workspace::Union{Nothing,CholmodWS{Ti}} = nothing) where {Ti} = _ldiv_factor!(B, L, copy(B), workspace)
-
-rdiv!(B::AbstractMatrix, L::FactorOrAdjTrans) = _rdiv_factorization!(B, L)
-
-@inline function _check_ldiv_sizes(x, L, b)
-    if size(L, 1) != size(b, 1)
-        throw(DimensionMismatch("Factorization and RHS should have the same number of rows. " *
-            "Factorization has $(size(L, 2)) rows, but RHS has $(size(b, 1)) rows."))
-    end
-    if size(L, 2) != size(x, 1)
-        throw(DimensionMismatch("Factorization and solution should match sizes. " *
-            "Factorization has $(size(L, 1)) columns, but solution has $(size(x, 1)) rows."))
-    end
-    if size(x, 2) != size(b, 2)
-        throw(DimensionMismatch("Solution and RHS should have the same number of columns. " *
-            "Solution has $(size(x, 2)) columns, but RHS has $(size(b, 2)) columns."))
-    end
-end
-
-# CHOLMOD writes the solution into a contiguous column-major array, and reads a right-hand
-# side with unit stride along its first dimension.
-_contiguous(x::StridedVecOrMat) = stride(x, 1) == 1 && stride(x, 2) == size(x, 1)
-
-# A solve into strided arrays of the eltype of the factor, which CHOLMOD takes when they are
-# contiguous.
-function _ldiv_factor!(x::StridedVecOrMat{T}, L::Factor{T, Ti}, b::StridedVecOrMat{T},
-                       workspace::Union{Nothing, CholmodWS{Ti}}) where {T<:VTypes, Ti}
-    _check_ldiv_sizes(x, L, b)
-    _contiguous(x) && stride(b, 1) == 1 || return _ldiv_copy!(x, L, b, workspace)
-    Base.mightalias(x, b) && (b = copy(b))
+# The solves of `SparseArrays.SparseFactorization`, which does the rest of `\`, `/`, `ldiv!`
+# and `rdiv!`: it hands `sparse_ldiv!` arrays of the eltype of the factor in the layout of
+# LAPACK, and `sparse_ldiv` a sparse right-hand side, which CHOLMOD solves without making it
+# dense. The factorized matrix is Hermitian, so its adjoint solves the same system and its
+# transpose the conjugate one.
+function sparse_ldiv!(X::StridedVecOrMat{T}, L::Factor{T,Ti}, B::StridedVecOrMat{T}, op::Op;
+                      workspace::Union{Nothing,CholmodWS{Ti}} = nothing) where {T,Ti,Op}
     issuccess(L) || throw(factorization_exception(L))
-    if workspace === nothing
-        ws = CholmodWS{Ti}()
-        try
-            solve!(x, L, b, ws)
-        finally
-            free!(ws)
-        end
-    else
-        solve!(x, L, b, workspace)
+    conjugate = op === transpose && T <: Complex
+    # CHOLMOD writes the solution apart from the right-hand side, into a contiguous array, and
+    # reads a right-hand side with unit stride, which LAPACK's layout leaves free for one row
+    (X === B || conjugate || stride(B, 1) != 1) && (B = conjugate ? conj(B) : copy(B))
+    Y = _contiguous(X) ? X : Array{T}(undef, size(X))
+    ws = workspace === nothing ? CholmodWS{Ti}() : workspace
+    try
+        solve!(Y, L, B, ws)
+    finally
+        workspace === nothing && free!(ws)
     end
-    return x
-end
-# The factorized matrix is Hermitian, so its adjoint solves the same system, and its
-# transpose solves the conjugate one, which for a real factor is the same.
-function _ldiv_factor!(x::StridedVecOrMat{T},
-                       L::Union{AdjointFactorization{T,<:Factor{T}},TransposeFactorization{T,<:Factor{T}}},
-                       b::StridedVecOrMat{T}, workspace) where {T<:VTypes}
-    (L isa TransposeFactorization && T <: Complex) || return _ldiv_factor!(x, parent(L), b, workspace)
-    return conj!(_ldiv_factor!(x, parent(L), conj(b), workspace))
-end
-# A complex right-hand side with a real factor is solved for its real and its imaginary
-# part. The first solve checks the sizes, before x is written.
-function _ldiv_factor!(x::StridedVecOrMat{Complex{T}}, L::FactorOrAdjTrans{T},
-                       b::StridedVecOrMat{Complex{T}}, workspace) where {T<:VRealTypes}
-    xr = _ldiv_factor!(similar(x, T), L, real(b), workspace)
-    xi = _ldiv_factor!(similar(x, T), L, imag(b), workspace)
-    return map!(complex, x, xr, xi)
-end
-_ldiv_factor!(X, L, B, workspace) = _ldiv_copy!(X, L, B, workspace)
-
-# Any other operands: B is copied once into an array of the eltype that CHOLMOD solves in for
-# the eltype of X, after the checks, so that a call that throws leaves X untouched, and the
-# factor is converted to its precision. An output that is not a contiguous array of that
-# eltype is solved into a copy, whose values are checked to convert before X is written.
-function _ldiv_copy!(X::AbstractVecOrMat, L::FactorOrAdjTrans, B::AbstractVecOrMat, workspace)
-    require_one_based_indexing(X, B)
-    _check_workspace_aliasing(workspace, X, B, L)
-    _check_ldiv_sizes(X, L, B)
-    S = _cholmod_eltype(eltype(L), eltype(X))
-    Bc = copyto!(Array{S}(undef, size(B)), B)
-    Xc = X isa StridedVecOrMat{S} && _contiguous(X) ? X : similar(Bc)
-    _ldiv_factor!(Xc, _in_precision(L, S), Bc, workspace)
-    if Xc !== X
-        _checkconvertible(eltype(X), Xc)
-        copyto!(X, Xc)
-    end
+    Y === X || copyto!(X, Y)
+    conjugate && conj!(X)
     return X
+end
+# also for a `B` of a wider eltype, which CHOLMOD solves sparse with the factor converted to it
+sparse_ldiv(L::Factor{T}, B::SparseMatrixCSC{T,Ti}, op::Op) where {T,Ti,Op} = _cholmod_sparse_ldiv(L, B, op)
+sparse_ldiv(L::Factor, B::SparseMatrixCSC{S,Ti}, op::Op) where {S<:VTypes,Ti,Op} = _cholmod_sparse_ldiv(L, B, op)
+function _cholmod_sparse_ldiv(L::Factor{T}, B::SparseMatrixCSC{S,Ti}, op) where {T,S,Ti}
+    op === transpose && T <: Complex && return conj(_cholmod_sparse_ldiv(L, conj(B), identity))
+    return convert(SparseMatrixCSC{S,Ti}, SparseMatrixCSC(spsolve(CHOLMOD_A, L, _sparse_rhs(B))))
+end
+# CHOLMOD writes a solution with no gap between its columns
+_contiguous(x::StridedVecOrMat) = stride(x, 1) == 1 && stride(x, 2) == size(x, 1)
+# the factor in a wider precision, with which `F \ B` solves for a `B` of that eltype
+LinearAlgebra.Factorization{T}(L::Factor{T}) where {T<:VTypes} = L
+function LinearAlgebra.Factorization{S}(L::Factor{T}) where {S<:VTypes,T}
+    G = _in_precision(L, S)
+    G isa Factorization{S} ||
+        throw(ArgumentError(lazy"a $(typeof(L)) converts only to a wider precision of its own real or complex eltype, not to $S"))
+    return G
+end
+
+# A `Dense` output has no `setindex!`, so `ldiv!` solves into a Julia array of its memory,
+# which then takes every right-hand side that an array does. `mightalias` cannot tell that
+# array from a `B` that shares the memory of `X`, such as `X` itself, so `B` is copied first.
+const FactorOrAdjTrans = Union{Factor,AdjointFactorization{<:Any,<:Factor},TransposeFactorization{<:Any,<:Factor}}
+function _dense_array(X::Dense)
+    s = unsafe_load(structpointer(X))
+    A = unsafe_wrap(Array, pointer(X), (Int(s.d), Int(s.ncol)); own = false)
+    return s.d == s.nrow ? A : view(A, 1:Int(s.nrow), :)
+end
+for TB in (:AbstractVector, :AbstractMatrix)
+    @eval function ldiv!(X::Dense, L::FactorOrAdjTrans, B::$TB; kws...)
+        Base.mightalias(X, B) && (B = copy(B))
+        GC.@preserve X ldiv!(_dense_array(X), L, B; kws...)
+        return X
+    end
+end
+function ldiv!(L::FactorOrAdjTrans, B::Dense; kws...)
+    GC.@preserve B ldiv!(L, _dense_array(B); kws...)
+    return B
 end
 
 ## Other convenience methods

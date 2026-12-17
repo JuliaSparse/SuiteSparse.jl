@@ -324,10 +324,19 @@ end
     @test ws2 === ws3 !== ws
     @test !CHOLMOD.free!(ws2)
 
-    # a CHOLMOD.Dense right-hand side is passed to CHOLMOD as it is
+    # a CHOLMOD.Dense right-hand side solves as any other matrix
     fill!(x2, 0)
     ldiv!(x2, factor, CHOLMOD.Dense(b))
     @test x2 ≈ x
+    # and a CHOLMOD.Dense output takes any right-hand side, itself included
+    D = CHOLMOD.Dense(zero(x))
+    @test ldiv!(D, factor, 1:10) === D
+    @test Vector(D) ≈ factor \ Tv[1:10;]
+    copyto!(D, CHOLMOD.Dense(b))
+    @test Vector(ldiv!(D, factor, D)) ≈ x
+    # the transpose of a real factor solves CHOLMOD's own right-hand sides in them
+    @test Vector((transpose(factor) \ CHOLMOD.Dense(b))::CHOLMOD.Dense{Tv}) ≈ x
+    @test sparse((transpose(factor) \ CHOLMOD.Sparse(sparse(B)))::CHOLMOD.Sparse{Tv}) ≈ X
 
     # with the workspace reused, the remaining 16 bytes come from CHOLMOD internals
     @test allocated_bytes(ldiv!, x2, factor, b; workspace = ws) <= 16
@@ -700,6 +709,10 @@ end
     F = ldlt(A1pdSparse, shift=2)
     @test isa(CHOLMOD.Sparse(F), CHOLMOD.Sparse{elty, Ti})
     @test CHOLMOD.Sparse(ldlt!(copy(F), A1pd, shift=2.0)) ≈ sparse(CHOLMOD.Sparse(F)) # surprisingly, this can cause small ulp size changes so we cannot test exact equality
+    @test_throws "`CHOLMODSolver` takes the keywords `shift`, `check` and `reuse_symbolic` of `ldlt!`, not `perm`" ldlt!(F, A1pd; perm = 1:5)
+    # the analysis of the pattern is always reused
+    @test CHOLMOD.Sparse(ldlt!(copy(F), A1pd; shift = 2.0, reuse_symbolic = true)) ≈ sparse(CHOLMOD.Sparse(F))
+    @test_throws "Compute a new factorization with `ldlt`" ldlt!(F, A1pd; reuse_symbolic = false)
 
     @test isa(CHOLMOD.factor_to_sparse!(F), CHOLMOD.Sparse)
     @test_throws CHOLMOD.CHOLMODException CHOLMOD.factor_to_sparse!(F)
@@ -1200,8 +1213,9 @@ end
         b = T[1, 2, 3]
         for (f, f!) in ((cholesky, cholesky!), (ldlt, ldlt!))
             F = f(A)
-            @test_throws ArgumentError f(N)
-            @test_throws "not symmetric/Hermitian" f!(F, N)
+            # the error of SparseArrays, which suggests the `Hermitian` wrapper
+            @test_throws "not symmetric or Hermitian" f(N)
+            @test_throws "not symmetric or Hermitian" f!(F, N)
             @test mismatch(sparse(F), Matrix(A); Ti=Ti2, approx=true) === nothing
             @test F \ b ≈ Matrix(A) \ b
         end
@@ -1347,7 +1361,7 @@ end
     # a right-hand side of the wrong size throws before the output is written
     x = fill(Tv(7), 3)
     @test_throws DimensionMismatch ldiv!(x, F, sparsevec(Tv[1, 2]))
-    @test_throws "RHS has 2 rows" ldiv!(x, F, Tv[1 2; 3 4]')
+    @test_throws "right-hand side has 2 rows" ldiv!(x, F, Tv[1 2; 3 4]')
     @test x == fill(Tv(7), 3)
     @test ldiv!(zeros(Tv, 3), F, sparsevec(Tv[1, 0, 2]); workspace = CHOLMOD.CholmodWS(F)) == F \ Tv[1, 0, 2]
     @test ldiv!(F, copy(M)') == F \ M'
@@ -1359,6 +1373,14 @@ end
     @test @inferred(F32 \ b)::Vector{Tv} ≈ Matrix(A) \ b rtol = sqrt(eps(Float32))
     @test ldiv!(zeros(Tv, 3), F32, b) == F32 \ b
     @test (M / F32)::Matrix{Tv} ≈ M / Matrix(A) rtol = sqrt(eps(Float32))
+    # but not to a narrower one
+    @test_throws ArgumentError SparseArrays.LinearAlgebra.Factorization{Float32}(F)
+    # a sparse right-hand side of a wider eltype is solved sparse, by CHOLMOD
+    @test which(SparseArrays.sparse_ldiv, Tuple{typeof(F32), SparseMatrixCSC{Complex{Tv},Ti}, typeof(identity)}).module === CHOLMOD
+    @test F32 \ sparse(Complex{Tv}[1, 0, 2im]) ≈ Matrix(A) \ Complex{Tv}[1, 0, 2im] rtol = sqrt(eps(Float32))
+    # a right-hand side of one row with a stride other than 1
+    F1 = cholesky(SparseMatrixCSC{Tv,Ti}(fill(Tv(2), 1, 1)))
+    @test F1 \ view(Tv[4, 0, 0], 1:2:1) ≈ Tv[2]
     end
 end
 

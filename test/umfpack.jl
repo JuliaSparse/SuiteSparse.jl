@@ -742,7 +742,7 @@ end
         X = fill(7.0, 3)
         @test_throws DimensionMismatch ldiv!(X, F, [1.0, 2])
         @test_throws r"3×3.*2 rows" ldiv!(X, F, [1.0, 2])
-        @test_throws r"\(3,\).*\(3, 1\)" ldiv!(X, F, reshape([1.0, 2, 3], 3, 1))
+        @test_throws r"\(3,\).*\(3, 2\)" ldiv!(X, F, [1.0 2; 3 4; 5 6])
         @test X == fill(7.0, 3)
         @static if COMPREHENSIVE
             Y = fill(7.0, 3, 2)
