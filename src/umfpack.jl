@@ -17,7 +17,7 @@ using SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
 import .._checkconvertible
 import .._check_workspace_aliasing, .._throwsolverkeywords
 import SparseArrays: nnz, sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_refactorize!,
-    sparse_det, sparse_logabsdet, sparse_rcond
+    sparse_det, sparse_logabsdet, sparse_rcond, sparse_workspace
 using SparseArrays: SparseFactorization
 using SparseArrays: SparseSolver
 
@@ -223,6 +223,7 @@ _isnotnull(x::Union{Symbolic, Numeric}) = x.p != C_NULL
     UMFPACK.UmfpackWS(F::UmfpackLU)
 
 Scratch space for `ldiv!(x, F, b; workspace)`, which makes repeated solves allocation-free.
+`SparseArrays.sparse_workspace(F)` returns one, as for any sparse factorization.
 Without it, `ldiv!` allocates its scratch space on each call. A workspace grows as needed,
 so it can be reused with any factorization, but not by two calls at once. It must not share
 memory with `x`, `b` or `F`.
@@ -289,8 +290,8 @@ They satisfy `F.L * F.U == (F.Rs .* A)[F.p, F.q]`.
 refactorization with `lu!`. A serialized `UmfpackLU` carries the matrix rather than the
 factors, which are recomputed on first use after deserialization.
 
-`ldiv!` takes an optional [`UMFPACK.UmfpackWS`](@ref SuiteSparse.UMFPACK.UmfpackWS) to
-avoid allocating. Solves (`\\` or `ldiv!`, with `F`, `F'` or `transpose(F)`), `det`,
+`ldiv!` takes an optional [`UMFPACK.UmfpackWS`](@ref SuiteSparse.UMFPACK.UmfpackWS), which
+`SparseArrays.sparse_workspace(F)` returns, to avoid allocating. Solves (`\\` or `ldiv!`, with `F`, `F'` or `transpose(F)`), `det`,
 `logabsdet` and the factor properties only read `F` and take no lock, so several tasks can
 use one `F` at the same time, provided that none of them refactorizes it with `lu!`
 meanwhile; a task that does needs its own `copy(F)`, which is independent of `F` and
@@ -352,6 +353,7 @@ UmfpackWS(F::UmfpackLU{Tv, Ti}, refinement::Bool=has_refinement(F)) where {Tv, T
         Vector{Ti}(undef, size(F, 2)),
         Vector{Float64}(undef, workspace_W_size(F, refinement)))
 UmfpackWS(F::UMFAdjOrTransLU, refinement::Bool=has_refinement(F)) = UmfpackWS(parent(F), refinement)
+sparse_workspace(F::UmfpackLU) = UmfpackWS(F)
 
 """
     copy(F::UmfpackLU)::UmfpackLU

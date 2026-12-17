@@ -33,7 +33,7 @@ using ..SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
 import .._check_workspace_aliasing, .._throwsolverkeywords, ..SparseQMatOperand, ..SparseQVecOperand
 import ..SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default
 using ..SparseArrays: SparseSolver, SparseFactorization
-import ..SparseArrays: sparse_ldiv!, sparse_rank
+import ..SparseArrays: sparse_ldiv!, sparse_rank, sparse_workspace
 struct SPQRSolver <: SparseSolver end
 using ..CHOLMOD
 using ..CHOLMOD: change_stype!, free!
@@ -165,8 +165,8 @@ columns enter the product.
 `F` supports `\\` and `ldiv!` for least squares and minimum-norm solutions, `rank`, `copy`,
 and `F'`, which is the LQ factorization
 `AdjointQRSparse` of `A'`. `ldiv!`, with `F`
-or `F'`, takes an optional [`SPQR.SpqrWS`](@ref SuiteSparse.SPQR.SpqrWS) to avoid
-allocating. `F` is never modified once `qr` has returned and a solve only reads it, so
+or `F'`, takes an optional [`SPQR.SpqrWS`](@ref SuiteSparse.SPQR.SpqrWS), which
+`SparseArrays.sparse_workspace(F)` returns, to avoid allocating. `F` is never modified once `qr` has returned and a solve only reads it, so
 several tasks can solve with one `F` at the same time.
 
 # Examples
@@ -636,6 +636,7 @@ LinearAlgebra.Factorization{T}(F::QRSparse{T}) where {T} = F
     SPQR.SpqrWS(F::QRSparse)
 
 Scratch space for `ldiv!(x, F, b; workspace)`, which makes repeated solves allocation-free.
+`SparseArrays.sparse_workspace(F)` returns one, as for any sparse factorization.
 Without it, `ldiv!` allocates its scratch space on each call. A workspace grows as needed,
 so it can be reused with any factorization of the same element type, but not by two calls
 at once. It must not share memory with `x`, `b` or `F`.
@@ -648,6 +649,7 @@ LinearAlgebra.aliasparts(ws::SpqrWS) = (ws.w,)
 SpqrWS(F::QRSparse{Tv}) where {Tv} = SpqrWS{Tv}(Tv[])
 SpqrWS(F::LinearAlgebra.AdjointFactorization{<:Any,<:QRSparse}) = SpqrWS(parent(F))
 SpqrWS(F::LinearAlgebra.TransposeFactorization{<:Any,<:QRSparse}) = SpqrWS(parent(F))
+sparse_workspace(F::QRSparse) = SpqrWS(F)
 Base.similar(ws::SpqrWS{Tv}) where {Tv} = SpqrWS{Tv}(similar(ws.w))
 
 function _get_ldiv_workspace(workspace, F::QRSparse{Tv}, B::StridedVecOrMat) where Tv
