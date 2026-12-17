@@ -489,10 +489,10 @@ true
     `ComplexF64` elements, `lu` converts a matrix of `Float16`, `Float32`, integers or
     rationals into a copy that is of type `SparseMatrixCSC{Float64}` or
     `SparseMatrixCSC{ComplexF64}` as appropriate. Any other matrix, such as one of
-    `BigFloat`, of dual numbers or of fixed-point numbers, or one with an index type other
-    than `Int32` or `Int64`, is factorized in Julia by `SparseArrays.GenericSparseLU`:
-    `lu` then returns a `SparseArrays.SparseLU`, ordered to reduce fill by AMD or COLAMD,
-    and takes the keywords of `SparseArrays.sparselu` with `check` and `allowsingular`.
+    `BigFloat`, dual numbers or fixed-point numbers, or one with an index type other than
+    `Int32` or `Int64`, is factorized in Julia by `SparseArrays.GenericSparseLU`. `lu` then
+    returns a `SparseArrays.SparseLU` with a fill-reducing ordering from AMD or COLAMD, and
+    accepts the keywords of `SparseArrays.sparselu` as well as `check` and `allowsingular`.
 
 [^ACM832]: Davis, Timothy A. (2004b). Algorithm 832: UMFPACK V4.3---an Unsymmetric-Pattern Multifrontal Method. ACM Trans. Math. Softw., 30(2), 196–199. [doi:10.1145/992200.992206](https://doi.org/10.1145/992200.992206)
 """
