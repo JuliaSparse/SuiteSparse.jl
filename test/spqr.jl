@@ -212,6 +212,18 @@ end
     @test Matrix(F.R)' * F.Q' ≈ A[F.prow, F.pcol]'
 end
 
+@testset "products of Q with many columns, with dense reflectors" begin
+    # dense enough that `lmul!` updates a transposed copy of the operand, whose columns
+    # each give the product with that column alone
+    A = sparse([1 / (i + j - 1) + (i == j) for i in 1:40, j in 1:40])
+    F = qr(A)
+    @test nnz(F.Q.factors) >= 16 * 40
+    B = reshape(collect(1.0:800), 40, 20)
+    for q in (F.Q, F.Q')
+        @test q * B ≈ reduce(hcat, [q * B[:, j] for j in 1:20])
+    end
+end
+
 @testset "products of Q with sparse operands (#121), size(A) = $(size(A))" for A in
         (fixture(ComplexF64, 5, 3), (@static COMPREHENSIVE ? (fixture(ComplexF64, 6, 20),) : ())...)
     local m, n = size(A)

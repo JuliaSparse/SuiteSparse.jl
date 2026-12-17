@@ -405,11 +405,10 @@ sparse_solver_default(f::typeof(qr), ::Type{MT}) where {MT<:SparseMatrixCSC} =
 # Q is the product of the reflectors I - τ[l] * h_l * h_l', the columns h_l of `Q.factors`.
 # One kernel applies them to the rows of a matrix X from the right, X * op(Q), or with
 # `trans`, X * transpose(op(Q)), which is the left product op(Q) * B for X = transpose(B).
-# Up to `_QROWS` rows, it reads each reflector once for every four rows, whose sums it keeps
-# in registers. For more, it updates for each entry h_i of the reflector the column X[:, i]
-# at once, which `lmul!` makes contiguous with a transposed copy of B. The crossover was
-# measured.
-function _reflectrows!(X::AbstractMatrix, Q::QRSparseQ, adj::Bool, trans::Bool)
+# It reads each reflector once for every four rows, whose sums it keeps in registers, or with
+# `blocked`, updates for each entry h_i of the reflector the column X[:, i] at once, which is
+# faster for many rows when that column is contiguous.
+function _reflectrows!(X::AbstractMatrix, Q::QRSparseQ, adj::Bool, trans::Bool, blocked::Bool)
     H, τ = Q.factors, Q.τ
     # the row indices of `factors` are columns of X, which the loops below read unchecked
     size(X, 2) == size(H, 1) || throw(DimensionMismatch(lazy"Q is $(size(H, 1))×$(size(H, 1)), but the operand has $(size(X, 2)) columns"))
@@ -417,7 +416,7 @@ function _reflectrows!(X::AbstractMatrix, Q::QRSparseQ, adj::Bool, trans::Bool)
     k = size(X, 1)
     # X * Q takes H_1 first, and X * transpose(Q) H_n first; the adjoint reverses both
     order = adj == trans ? axes(H, 2) : reverse(axes(H, 2))
-    if k <= _QROWS
+    if !blocked
         for l in order
             τl = adj ? τ[l]' : τ[l]
             r = 1
@@ -476,17 +475,21 @@ end
 # a function of its own, so that the closure does not capture the `s` it reassigns
 @inline _addrows(s::NTuple{N}, X, r, i, h) where {N} =
     ntuple(j -> @inbounds(s[j] + X[r + j - 1, i] * h), Val(N))
+# `blocked` pays for more than `_QROWS` rows, and `lmul!` copies B to its transpose for it
+# when the reflectors hold at least `_QCOPY` entries for each row of B, so that the copy is a
+# small part of the work. Both crossovers were measured.
 const _QROWS = 15
+const _QCOPY = 16
 
 function _qlmul!(Q::QRSparseQ, A::StridedVecOrMat, adj::Bool)
     LinearAlgebra.checkaliasing(A, Q)
     if size(A, 1) != size(Q, 1)
         throw(DimensionMismatch("size(Q) = $(size(Q)) but size(A) = $(size(A))"))
     end
-    if size(A, 2) <= _QROWS
-        _reflectrows!(transpose(A), Q, adj, true)
+    if size(A, 2) > _QROWS && nnz(Q.factors) >= _QCOPY * size(A, 1)
+        transpose!(A, _reflectrows!(copy(transpose(A)), Q, adj, true, true))
     else
-        transpose!(A, _reflectrows!(copy(transpose(A)), Q, adj, true))
+        _reflectrows!(transpose(A), Q, adj, true, false)
     end
     return A
 end
@@ -495,7 +498,7 @@ function _qrmul!(A::StridedMatrix, Q::QRSparseQ, adj::Bool)
     if size(A, 2) != size(Q, 1)
         throw(DimensionMismatch("size(Q) = $(size(Q)) but size(A) = $(size(A))"))
     end
-    return _reflectrows!(A, Q, adj, false)
+    return _reflectrows!(A, Q, adj, false, size(A, 1) > _QROWS)
 end
 LinearAlgebra.lmul!(Q::QRSparseQ, A::StridedVecOrMat) = _qlmul!(Q, A, false)
 LinearAlgebra.lmul!(adjQ::AdjointQ{<:Any,<:QRSparseQ}, A::StridedVecOrMat) = _qlmul!(parent(adjQ), A, true)
