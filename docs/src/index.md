@@ -253,7 +253,6 @@ Base.copy(::SuiteSparse.UMFPACK.UmfpackLU)
 ```@docs
 SuiteSparse.SPQR.QRSparse
 SuiteSparse.SPQR.qr(::SparseArrays.SparseMatrixCSC{Tv,Ti}) where {Ti<:SuiteSparse.CHOLMOD.ITypes, Tv<:Union{Float64,ComplexF64}}
-SuiteSparse.SPQR.rank(::SuiteSparse.SPQR.QRSparse)
 SuiteSparse.SPQR.SpqrWS
 Base.:\(::SuiteSparse.SPQR.QRSparse, ::AbstractVecOrMat)
 Base.:\(::SuiteSparse.SPQR.AdjointQRSparse, ::AbstractVecOrMat)
