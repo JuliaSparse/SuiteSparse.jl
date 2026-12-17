@@ -405,12 +405,12 @@ sparse_solver_default(f::typeof(qr), ::Type{MT}) where {MT<:SparseMatrixCSC} =
 # Q is the product of the reflectors I - τ[l] * h_l * h_l', the columns h_l of `Q.factors`.
 # One kernel applies them to the rows of a matrix X from the right, X * op(Q), or with
 # `trans`, X * transpose(op(Q)), which is the left product op(Q) * B for X = transpose(B).
-# For a few rows it takes one row at a time. For more, each reflector updates, for each of its
-# entries h_i, the column X[:, i] at once, which `lmul!` then makes contiguous with a
-# transposed copy of B. The crossover was measured.
+# Up to `_QROWS` rows, it reads each reflector once for every four rows, whose sums it keeps
+# in registers. For more, it updates for each entry h_i of the reflector the column X[:, i]
+# at once, which `lmul!` makes contiguous with a transposed copy of B. The crossover was
+# measured.
 function _reflectrows!(X::AbstractMatrix, Q::QRSparseQ, adj::Bool, trans::Bool)
     H, τ = Q.factors, Q.τ
-    Hp, Hi, Hx = getcolptr(H), getrowval(H), getnzval(H)
     # the row indices of `factors` are columns of X, which the loops below read unchecked
     size(X, 2) == size(H, 1) || throw(DimensionMismatch(lazy"Q is $(size(H, 1))×$(size(H, 1)), but the operand has $(size(X, 2)) columns"))
     S = promote_type(eltype(X), eltype(H))
@@ -418,21 +418,24 @@ function _reflectrows!(X::AbstractMatrix, Q::QRSparseQ, adj::Bool, trans::Bool)
     # X * Q takes H_1 first, and X * transpose(Q) H_n first; the adjoint reverses both
     order = adj == trans ? axes(H, 2) : reverse(axes(H, 2))
     if k <= _QROWS
-        @inbounds for l in order, r in 1:k
-            s = zero(S)
-            for p in Hp[l]:(Hp[l+1] - 1)
-                s += X[r, Hi[p]] * (trans ? conj(Hx[p]) : Hx[p])
+        for l in order
+            τl = adj ? τ[l]' : τ[l]
+            r = 1
+            while r + 3 <= k
+                _reflectrows!(X, H, l, τl, trans, r, Val(4), S)
+                r += 4
             end
-            s = (adj ? τ[l]' : τ[l]) * s
-            for p in Hp[l]:(Hp[l+1] - 1)
-                X[r, Hi[p]] -= s * (trans ? Hx[p] : conj(Hx[p]))
-            end
+            # the rows left, fewer than four
+            n = k - r + 1
+            n == 3 ? _reflectrows!(X, H, l, τl, trans, r, Val(3), S) :
+            n == 2 ? _reflectrows!(X, H, l, τl, trans, r, Val(2), S) :
+            n == 1 ? _reflectrows!(X, H, l, τl, trans, r, Val(1), S) : nothing
         end
         return X
     end
+    Hp, Hi, Hx = getcolptr(H), getrowval(H), getnzval(H)
     w = Vector{S}(undef, k)
     @inbounds for l in order
-        τl = adj ? τ[l]' : τ[l]
         fill!(w, zero(S))
         for p in Hp[l]:(Hp[l+1] - 1)
             i, h = Hi[p], trans ? conj(Hx[p]) : Hx[p]
@@ -440,6 +443,7 @@ function _reflectrows!(X::AbstractMatrix, Q::QRSparseQ, adj::Bool, trans::Bool)
                 w[r] += X[r, i] * h
             end
         end
+        τl = adj ? τ[l]' : τ[l]
         for r in 1:k
             w[r] = τl * w[r]
         end
@@ -452,7 +456,27 @@ function _reflectrows!(X::AbstractMatrix, Q::QRSparseQ, adj::Bool, trans::Bool)
     end
     return X
 end
-const _QROWS = 4
+# the reflector `l` applied to the rows `r:r+N-1` of X, whose sums are kept in registers
+@inline function _reflectrows!(X, H, l, τl, trans, r, ::Val{N}, ::Type{S}) where {N,S}
+    Hp, Hi, Hx = getcolptr(H), getrowval(H), getnzval(H)
+    s = ntuple(_ -> zero(S), Val(N))
+    @inbounds for p in Hp[l]:(Hp[l+1] - 1)
+        i, h = Hi[p], trans ? conj(Hx[p]) : Hx[p]
+        s = _addrows(s, X, r, i, h)
+    end
+    s = map(x -> τl * x, s)
+    @inbounds for p in Hp[l]:(Hp[l+1] - 1)
+        i, h = Hi[p], trans ? Hx[p] : conj(Hx[p])
+        for j in 1:N
+            X[r + j - 1, i] -= s[j] * h
+        end
+    end
+    return X
+end
+# a function of its own, so that the closure does not capture the `s` it reassigns
+@inline _addrows(s::NTuple{N}, X, r, i, h) where {N} =
+    ntuple(j -> @inbounds(s[j] + X[r + j - 1, i] * h), Val(N))
+const _QROWS = 15
 
 function _qlmul!(Q::QRSparseQ, A::StridedVecOrMat, adj::Bool)
     LinearAlgebra.checkaliasing(A, Q)
