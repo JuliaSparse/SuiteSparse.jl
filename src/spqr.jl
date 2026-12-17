@@ -402,74 +402,86 @@ sparse_solver_default(f::typeof(qr), ::Type{MT}) where {MT<:SparseMatrixCSC} =
     sparse_matrixtype(f, SPQRSolver(), MT) === nothing ? nothing : SPQRSolver()
 
 
-function LinearAlgebra.lmul!(Q::QRSparseQ, A::StridedVecOrMat)
+# Q is the product of the reflectors I - τ[l] * h_l * h_l', the columns h_l of `Q.factors`.
+# One kernel applies them to the rows of a matrix X from the right, X * op(Q), or with
+# `trans`, X * transpose(op(Q)), which is the left product op(Q) * B for X = transpose(B).
+# For a few rows it takes one row at a time. For more, each reflector updates, for each of its
+# entries h_i, the column X[:, i] at once, which `lmul!` then makes contiguous with a
+# transposed copy of B. The crossover was measured.
+function _reflectrows!(X::AbstractMatrix, Q::QRSparseQ, adj::Bool, trans::Bool)
+    H, τ = Q.factors, Q.τ
+    Hp, Hi, Hx = getcolptr(H), getrowval(H), getnzval(H)
+    # the row indices of `factors` are columns of X, which the loops below read unchecked
+    size(X, 2) == size(H, 1) || throw(DimensionMismatch(lazy"Q is $(size(H, 1))×$(size(H, 1)), but the operand has $(size(X, 2)) columns"))
+    S = promote_type(eltype(X), eltype(H))
+    k = size(X, 1)
+    # X * Q takes H_1 first, and X * transpose(Q) H_n first; the adjoint reverses both
+    order = adj == trans ? axes(H, 2) : reverse(axes(H, 2))
+    if k <= _QROWS
+        @inbounds for l in order, r in 1:k
+            s = zero(S)
+            for p in Hp[l]:(Hp[l+1] - 1)
+                s += X[r, Hi[p]] * (trans ? conj(Hx[p]) : Hx[p])
+            end
+            s = (adj ? τ[l]' : τ[l]) * s
+            for p in Hp[l]:(Hp[l+1] - 1)
+                X[r, Hi[p]] -= s * (trans ? Hx[p] : conj(Hx[p]))
+            end
+        end
+        return X
+    end
+    w = Vector{S}(undef, k)
+    @inbounds for l in order
+        τl = adj ? τ[l]' : τ[l]
+        fill!(w, zero(S))
+        for p in Hp[l]:(Hp[l+1] - 1)
+            i, h = Hi[p], trans ? conj(Hx[p]) : Hx[p]
+            for r in 1:k
+                w[r] += X[r, i] * h
+            end
+        end
+        for r in 1:k
+            w[r] = τl * w[r]
+        end
+        for p in Hp[l]:(Hp[l+1] - 1)
+            i, h = Hi[p], trans ? Hx[p] : conj(Hx[p])
+            for r in 1:k
+                X[r, i] -= w[r] * h
+            end
+        end
+    end
+    return X
+end
+const _QROWS = 4
+
+function _qlmul!(Q::QRSparseQ, A::StridedVecOrMat, adj::Bool)
     LinearAlgebra.checkaliasing(A, Q)
     if size(A, 1) != size(Q, 1)
         throw(DimensionMismatch("size(Q) = $(size(Q)) but size(A) = $(size(A))"))
     end
-    for l in size(Q.factors, 2):-1:1
-        τl = -Q.τ[l]
-        h = view(Q.factors, :, l)
-        for j in axes(A, 2)
-            a = view(A, :, j)
-            axpy!(τl*dot(h, a), h, a)
-        end
+    if size(A, 2) <= _QROWS
+        _reflectrows!(transpose(A), Q, adj, true)
+    else
+        transpose!(A, _reflectrows!(copy(transpose(A)), Q, adj, true))
     end
     return A
 end
-
-function LinearAlgebra.rmul!(A::StridedMatrix, Q::QRSparseQ)
+function _qrmul!(A::StridedMatrix, Q::QRSparseQ, adj::Bool)
     LinearAlgebra.checkaliasing(A, Q)
     if size(A, 2) != size(Q, 1)
         throw(DimensionMismatch("size(Q) = $(size(Q)) but size(A) = $(size(A))"))
     end
-    tmp = similar(A, size(A, 1))
-    for l in axes(Q.factors, 2)
-        τl = -Q.τ[l]
-        h = view(Q.factors, :, l)
-        mul!(tmp, A, h)
-        lowrankupdate!(A, tmp, h, τl)
-    end
-    return A
+    return _reflectrows!(A, Q, adj, false)
 end
+LinearAlgebra.lmul!(Q::QRSparseQ, A::StridedVecOrMat) = _qlmul!(Q, A, false)
+LinearAlgebra.lmul!(adjQ::AdjointQ{<:Any,<:QRSparseQ}, A::StridedVecOrMat) = _qlmul!(parent(adjQ), A, true)
+LinearAlgebra.rmul!(A::StridedMatrix, Q::QRSparseQ) = _qrmul!(A, Q, false)
+LinearAlgebra.rmul!(A::StridedMatrix, adjQ::AdjointQ{<:Any,<:QRSparseQ}) = _qrmul!(A, parent(adjQ), true)
 
 # A vector is a column, so it is multiplied by Q from the right only when Q is 1×1.
 function LinearAlgebra.rmul!(a::StridedVector, Q::Union{QRSparseQ,AdjointQ{<:Any,<:QRSparseQ}})
     rmul!(reshape(a, length(a), 1), Q)
     return a
-end
-
-function LinearAlgebra.lmul!(adjQ::AdjointQ{<:Any,<:QRSparseQ}, A::StridedVecOrMat)
-    Q = parent(adjQ)
-    LinearAlgebra.checkaliasing(A, Q)
-    if size(A, 1) != size(Q, 1)
-        throw(DimensionMismatch("size(Q) = $(size(Q)) but size(A) = $(size(A))"))
-    end
-    for l in axes(Q.factors, 2)
-        τl = -Q.τ[l]
-        h = view(Q.factors, :, l)
-        for j in axes(A, 2)
-            a = view(A, :, j)
-            LinearAlgebra.axpy!(τl'*dot(h, a), h, a)
-        end
-    end
-    return A
-end
-
-function LinearAlgebra.rmul!(A::StridedMatrix, adjQ::AdjointQ{<:Any,<:QRSparseQ})
-    Q = parent(adjQ)
-    LinearAlgebra.checkaliasing(A, Q)
-    if size(A, 2) != size(Q, 1)
-        throw(DimensionMismatch("size(Q) = $(size(Q)) but size(A) = $(size(A))"))
-    end
-    tmp = similar(A, size(A, 1))
-    for l in size(Q.factors, 2):-1:1
-        τl = -Q.τ[l]
-        h = view(Q.factors, :, l)
-        mul!(tmp, A, h)
-        lowrankupdate!(A, tmp, h, τl')
-    end
-    return A
 end
 
 function (*)(Q::QRSparseQ, b::AbstractVector)
