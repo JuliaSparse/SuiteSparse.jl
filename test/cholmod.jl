@@ -1213,9 +1213,11 @@ end
         b = T[1, 2, 3]
         for (f, f!) in ((cholesky, cholesky!), (ldlt, ldlt!))
             F = f(A)
-            # the error of SparseArrays, which suggests the `Hermitian` wrapper
-            @test_throws "not symmetric or Hermitian" f(N)
-            @test_throws "not symmetric or Hermitian" f!(F, N)
+            # the error of SparseArrays, which suggests the `Hermitian` wrapper; a complex
+            # matrix is told it is not Hermitian, as a complex symmetric one is not either
+            msg = T <: Real ? "not symmetric or Hermitian" : "not Hermitian"
+            @test_throws msg f(N)
+            @test_throws msg f!(F, N)
             @test mismatch(sparse(F), Matrix(A); Ti=Ti2, approx=true) === nothing
             @test F \ b ≈ Matrix(A) \ b
         end
