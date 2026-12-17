@@ -387,9 +387,18 @@ function solver_factorize(f::typeof(qr), alg::SPQRSolver, A::SparseMatrixCSC{T,T
     return QRSparse{T}(_spqr(convert(SparseMatrixCSC{T<:Real ? Float64 : ComplexF64,Ti}, A); tol, ordering))
 end
 solver_matrixtype(::typeof(qr), ::SPQRSolver, ::Type{MT}) where {T<:Union{SPQRDirect,SPQRNarrow},Ti<:CHOLMOD.ITypes,MT<:SparseMatrixCSC{T,Ti}} = MT
-solver_matrixtype(::typeof(qr), ::SPQRSolver, ::Type{<:SparseMatrixCSC{T,Ti}}) where {T,Ti<:CHOLMOD.ITypes} =
-    T <: Union{AbstractFloat,Complex{<:AbstractFloat}} ? nothing : SparseMatrixCSC{T <: Complex ? ComplexF64 : Float64,Ti}
-default_solver(::typeof(qr), ::Type{<:SparseMatrixCSC}) = SPQRSolver()
+# SPQR takes, as UMFPACK does, the integers and rationals that `float` makes a `Float64`, and
+# no other eltype: a `Real` such as a dual number or `BigFloat`, or an abstract eltype, is not
+# converted to `Float64`
+const SPQRConvert = Union{Bool,Base.BitInteger,Rational{<:Base.BitInteger}}
+solver_matrixtype(::typeof(qr), ::SPQRSolver, ::Type{<:SparseMatrixCSC{<:SPQRConvert,Ti}}) where {Ti<:CHOLMOD.ITypes} =
+    SparseMatrixCSC{Float64,Ti}
+solver_matrixtype(::typeof(qr), ::SPQRSolver, ::Type{<:SparseMatrixCSC{<:Complex{<:SPQRConvert},Ti}}) where {Ti<:CHOLMOD.ITypes} =
+    SparseMatrixCSC{ComplexF64,Ti}
+# the default for exactly the matrices that SPQR takes, which leaves any other, such as one of
+# `BigFloat`, to LinearAlgebra's generic QR factorization
+default_solver(f::typeof(qr), ::Type{MT}) where {MT<:SparseMatrixCSC} =
+    solver_matrixtype(f, SPQRSolver(), MT) === nothing ? nothing : SPQRSolver()
 
 
 function LinearAlgebra.lmul!(Q::QRSparseQ, A::StridedVecOrMat)

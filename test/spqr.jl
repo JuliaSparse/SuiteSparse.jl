@@ -5,7 +5,7 @@ using Test
 
 using SuiteSparse.SPQR
 using SuiteSparse.CHOLMOD
-using LinearAlgebra: I, istril, istriu, lq, norm, qr, rank, rmul!, lmul!, ldiv!, mul!, factorize, Adjoint, Transpose, ColumnNorm, RowMaximum, NoPivot
+using LinearAlgebra: I, istril, istriu, lq, norm, qr, rank, rmul!, lmul!, ldiv!, mul!, factorize, Adjoint, Transpose, ColumnNorm, RowMaximum, NoPivot, QR
 using SparseArrays: SparseArrays, sparse, spzeros, SparseMatrixCSC, nnz, nonzeros
 using SuiteSparse
 isdefined(Main, :SparseTestHelpers) || Base.include(Main, joinpath(@__DIR__, "testhelpers.jl"))
@@ -335,6 +335,20 @@ end
     # SPQR has no precision for a BigFloat right-hand side to convert the factorization to
     @test qr(B) \ BigFloat[1, 2] ≈ Matrix(B) \ [1, 2]
     end
+end
+
+@testset "a matrix that SPQR does not take" begin
+    # LinearAlgebra's generic QR factorization computes it, as without SuiteSparse.jl
+    A = sparse(BigFloat[1 2; 3 4; 5 6])
+    b = BigFloat[1, 2, 3]
+    @test qr(A) isa QR{BigFloat}
+    @test A \ b ≈ Matrix(A) \ b
+    W = copy(A')
+    @test lq(W) \ b[1:2] ≈ W \ b[1:2] ≈ Matrix(W) \ b[1:2]
+    @test qr(SparseMatrixCSC{Float64,Int16}(A)) isa QR{Float64}
+    # nor one of a `Real` that does not convert to `Float64`, or of an abstract eltype
+    @test qr(sparse(DualNumber.([1.0 2; 3 4]))) isa QR{DualNumber}
+    @test qr(SparseMatrixCSC{Real}(A)) isa QR{BigFloat}
 end
 
 @testset "propertynames of QRSparse" begin
