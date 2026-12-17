@@ -2370,11 +2370,15 @@ mutable struct CholmodWS{Ti<:ITypes}
     X::Base.RefValue{Ptr{cholmod_dense_struct}}
     Y::Base.RefValue{Ptr{cholmod_dense_struct}}
     E::Base.RefValue{Ptr{cholmod_dense_struct}}
+    # a copy of a right-hand side that CHOLMOD cannot read where it is, such as one solved
+    # in place, of the eltype of the last such solve
+    rhs::Vector
     function CholmodWS{Ti}() where {Ti<:ITypes}
         ws = new{Ti}(cholmod_dense_struct(), cholmod_dense_struct(),
             Ref(Ptr{cholmod_dense_struct}(C_NULL)),
             Ref(Ptr{cholmod_dense_struct}(C_NULL)),
-            Ref(Ptr{cholmod_dense_struct}(C_NULL)))
+            Ref(Ptr{cholmod_dense_struct}(C_NULL)),
+            Float64[])
         return finalizer(free!, ws)
     end
 end
@@ -2382,6 +2386,14 @@ CholmodWS(::Factor{<:Any, Ti}) where {Ti} = CholmodWS{Ti}()
 CholmodWS(F::Union{AdjointFactorization{<:Any,<:Factor},
                         TransposeFactorization{<:Any,<:Factor}}) = CholmodWS(parent(F))
 sparse_workspace(F::Factor) = CholmodWS(F)
+# `B` copied into the workspace, which grows to hold it
+function _rhscopy!(ws::CholmodWS, B::StridedVecOrMat{T}) where {T}
+    buf = ws.rhs
+    buf = buf isa Vector{T} ? buf : (ws.rhs = Vector{T}())
+    length(buf) < length(B) && resize!(buf, length(B))
+    C = view(buf, 1:length(B))
+    return copyto!(B isa AbstractVector ? C : reshape(C, size(B)), B)
+end
 Base.similar(::CholmodWS{Ti}) where {Ti} = CholmodWS{Ti}()
 # A field-wise copy would share the Y/E handles and free them twice; the fresh workspace is
 # memoized so repeated references in the copied object graph resolve to one copy.
@@ -2458,11 +2470,15 @@ function sparse_ldiv!(X::StridedVecOrMat{T}, L::Factor{T,Ti}, B::StridedVecOrMat
                       workspace::Union{Nothing,CholmodWS{Ti}} = nothing) where {T,Ti,Op}
     issuccess(L) || throw(factorization_exception(L))
     conjugate = op === transpose && T <: Complex
-    # CHOLMOD writes the solution apart from the right-hand side, into a contiguous array, and
-    # reads a right-hand side with unit stride, which LAPACK's layout leaves free for one row
-    (X === B || conjugate || stride(B, 1) != 1) && (B = conjugate ? conj(B) : copy(B))
-    Y = _contiguous(X) ? X : Array{T}(undef, size(X))
     ws = workspace === nothing ? CholmodWS{Ti}() : workspace
+    # CHOLMOD writes the solution apart from the right-hand side, into a contiguous array, and
+    # reads a right-hand side with unit stride, which LAPACK's layout leaves free for one row:
+    # another right-hand side, and one to conjugate, are copied into the workspace
+    if X === B || conjugate || stride(B, 1) != 1
+        B = _rhscopy!(ws, B)
+        conjugate && conj!(B)
+    end
+    Y = _contiguous(X) ? X : Array{T}(undef, size(X))
     try
         solve!(Y, L, B, ws)
     finally
