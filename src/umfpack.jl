@@ -291,7 +291,8 @@ refactorization with `lu!`. A serialized `UmfpackLU` carries the matrix rather t
 factors, which are recomputed on first use after deserialization.
 
 `ldiv!` takes an optional [`UMFPACK.UmfpackWS`](@ref SuiteSparse.UMFPACK.UmfpackWS), which
-`SparseArrays.sparse_workspace(F)` returns, to avoid allocating. Solves (`\\` or `ldiv!`, with `F`, `F'` or `transpose(F)`), `det`,
+`SparseArrays.sparse_workspace(F)` returns, to avoid allocating. Solves (`\\` or `ldiv!`,
+with `F`, `F'` or `transpose(F)`), `det`,
 `logabsdet` and the factor properties only read `F` and take no lock, so several tasks can
 use one `F` at the same time, provided that none of them refactorizes it with `lu!`
 meanwhile; a task that does needs its own `copy(F)`, which is independent of `F` and

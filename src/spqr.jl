@@ -166,7 +166,8 @@ columns enter the product.
 and `F'`, which is the LQ factorization
 `AdjointQRSparse` of `A'`. `ldiv!`, with `F`
 or `F'`, takes an optional [`SPQR.SpqrWS`](@ref SuiteSparse.SPQR.SpqrWS), which
-`SparseArrays.sparse_workspace(F)` returns, to avoid allocating. `F` is never modified once `qr` has returned and a solve only reads it, so
+`SparseArrays.sparse_workspace(F)` returns, to avoid allocating. `F` is never modified once
+`qr` has returned and a solve only reads it, so
 several tasks can solve with one `F` at the same time.
 
 # Examples

@@ -417,7 +417,8 @@ nothing done to one affects the other.
 CHOLMOD owns the memory, which is released by a finalizer. The pointer is null after
 deserialization, and using such a factorization throws an `ArgumentError`. `ldiv!` takes
 an optional [`CHOLMOD.CholmodWS`](@ref SuiteSparse.CHOLMOD.CholmodWS), which
-`SparseArrays.sparse_workspace(F)` returns, to avoid allocating. A solve (`\\` or `ldiv!`) only reads `F` and takes no lock, so several tasks
+`SparseArrays.sparse_workspace(F)` returns, to avoid allocating. A solve (`\\` or `ldiv!`)
+only reads `F` and takes no lock, so several tasks
 can solve with one `F` at the same time, provided that none of them refactorizes or
 updates it meanwhile; those calls take a lock internal to `F`. A solve for a wider eltype
 than that of `F`, such as `Float64` for a `Float32` `F`, solves with a copy of `F` converted
