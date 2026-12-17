@@ -25,7 +25,8 @@ import LinearAlgebra: (\), AdjointFactorization, TransposeFactorization,
 using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval
 import .._throwsolverkeywords, ..SparseSolveRHS
-import SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_ldiv
+import SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_ldiv,
+    sparse_refactorize!
 using SparseArrays: SparseSolver, SparseFactorization
 struct CHOLMODSolver <: SparseSolver end
 export
@@ -1714,6 +1715,14 @@ function check_refactor_size(F::Factor, A::Sparse)
         "matrix has size $(size(A)), but the factorization has size $(size(F))"))
     return nothing
 end
+# `sparse_refactorize!` of a `Factor` takes the Hermitian matrix that SparseArrays passes, of
+# the element and index types of the caller's, which `Sparse{Tv,Ti}` converts to those of `F`
+const _CholmodRefactorMatrix = Hermitian{<:Union{Real,Complex{<:Real}},<:SparseMatrixCSC}
+# the keywords of `cholesky!` and `ldlt!` of a `Sparse`
+function _cholmodrefactorkeywords(f!; shift::Real = 0.0, check::Bool = true, kws...)
+    isempty(kws) || _throwsolverkeywords(f!, CHOLMODSolver(), kws, (:shift, :check))
+    return (; shift, check)
+end
 
 ## Compute that symbolic factorization only
 function symbolic(A::Sparse{<:VTypes, Ti};
@@ -1773,6 +1782,9 @@ have the type tag, it must itself be symmetric or Hermitian.
 `A` must have the sparsity pattern of the matrix that `F` was computed from, since only
 the numerical factorization is redone.
 
+It takes the keywords `shift` and `check` of [`cholesky`](@ref), and throws an
+`ArgumentError` for any other.
+
 See also [`cholesky`](@ref).
 
 # Examples
@@ -1793,13 +1805,11 @@ true
     Input matrices not of those element types will
     be converted to these types as appropriate.
 """
-cholesky!(F::Factor{Tv, Ti}, A::Union{SparseMatrixCSC{T},
-          SparseMatrixCSC{Complex{T}},
-          Symmetric{T,<:SparseMatrixCSC{T}},
-          Hermitian{Complex{T},<:SparseMatrixCSC{Complex{T}}},
-          Hermitian{T,<:SparseMatrixCSC{T}}};
-          shift = 0.0, check::Bool = true) where {Tv, Ti, T<:Real} =
-    cholesky!(F, Sparse{Tv, Ti}(A); shift = shift, check = check)
+LinearAlgebra.cholesky!(::Factor, ::Union{SparseMatrixCSC{T}, SparseMatrixCSC{Complex{T}},
+                                          RealHermSymComplexHerm{T,<:SparseMatrixCSC}}) where {T<:Real}
+# documents the method of SparseArrays, which calls the one below
+sparse_refactorize!(::typeof(cholesky), F::Factor{Tv,Ti}, A::_CholmodRefactorMatrix; kws...) where {Tv,Ti} =
+    cholesky!(F, Sparse{Tv,Ti}(A); _cholmodrefactorkeywords(cholesky!; kws...)...)
 
 function cholesky(A::Sparse; shift::Real=0.0, check::Bool = true,
     perm::Union{Nothing,AbstractVector{<:Integer}}=nothing)
@@ -1958,6 +1968,9 @@ have the type tag, it must itself be symmetric or Hermitian.
 `A` must have the sparsity pattern of the matrix that `F` was computed from, since only
 the numerical factorization is redone.
 
+It takes the keywords `shift` and `check` of [`ldlt`](@ref), and throws an `ArgumentError`
+for any other.
+
 See also [`ldlt`](@ref).
 
 # Examples
@@ -1978,13 +1991,11 @@ true
     Input matrices not of those element types will
     be converted to these types as appropriate.
 """
-ldlt!(F::Factor{Tv, Ti}, A::Union{SparseMatrixCSC{T},
-    SparseMatrixCSC{Complex{T}},
-    Symmetric{T, <:SparseMatrixCSC{T}},
-    Hermitian{Complex{T}, <:SparseMatrixCSC{Complex{T}}},
-    Hermitian{T, <:SparseMatrixCSC{T}}};
-    shift = 0.0, check::Bool = true) where {Tv, Ti, T<:Real} =
-    ldlt!(F, Sparse{Tv, Ti}(A), shift = shift, check = check)
+LinearAlgebra.ldlt!(::Factor, ::Union{SparseMatrixCSC{T}, SparseMatrixCSC{Complex{T}},
+                                      RealHermSymComplexHerm{T,<:SparseMatrixCSC}}) where {T<:Real}
+# documents the method of SparseArrays, which calls the one below
+sparse_refactorize!(::typeof(ldlt), F::Factor{Tv,Ti}, A::_CholmodRefactorMatrix; kws...) where {Tv,Ti} =
+    ldlt!(F, Sparse{Tv,Ti}(A); _cholmodrefactorkeywords(ldlt!; kws...)...)
 
 function ldlt(A::Sparse; shift::Real=0.0, check::Bool = true,
     perm::Union{Nothing,AbstractVector{<:Integer}}=nothing)
