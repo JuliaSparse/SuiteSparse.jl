@@ -1718,9 +1718,11 @@ end
 # `sparse_refactorize!` of a `Factor` takes the Hermitian matrix that SparseArrays passes, of
 # the element and index types of the caller's, which `Sparse{Tv,Ti}` converts to those of `F`
 const _CholmodRefactorMatrix = Hermitian{<:Union{Real,Complex{<:Real}},<:SparseMatrixCSC}
-# the keywords of `cholesky!` and `ldlt!` of a `Sparse`
-function _cholmodrefactorkeywords(f!; shift::Real = 0.0, check::Bool = true, kws...)
-    isempty(kws) || _throwsolverkeywords(f!, CHOLMODSolver(), kws, (:shift, :check))
+# the keywords of `cholesky!` and `ldlt!` of a `Sparse`; CHOLMOD always reuses the analysis of
+# the pattern of the matrix that `F` factorized
+function _cholmodrefactorkeywords(f, f!; shift::Real = 0.0, check::Bool = true, reuse_symbolic::Bool = true, kws...)
+    isempty(kws) || _throwsolverkeywords(f!, CHOLMODSolver(), kws, (:shift, :check, :reuse_symbolic))
+    reuse_symbolic || throw(ArgumentError(lazy"`$(f!)` of a `CHOLMOD.Factor` reuses its analysis of the pattern. Compute a new factorization with `$f` to analyze the pattern anew."))
     return (; shift, check)
 end
 
@@ -1782,8 +1784,9 @@ have the type tag, it must itself be symmetric or Hermitian.
 `A` must have the sparsity pattern of the matrix that `F` was computed from, since only
 the numerical factorization is redone.
 
-It takes the keywords `shift` and `check` of [`cholesky`](@ref), and throws an
-`ArgumentError` for any other.
+It takes the keywords `shift` and `check` of [`cholesky`](@ref), and `reuse_symbolic = true`,
+as it always reuses the analysis of the pattern in `F`; it throws an `ArgumentError` for
+`reuse_symbolic = false` and for any other keyword.
 
 See also [`cholesky`](@ref).
 
@@ -1809,7 +1812,7 @@ LinearAlgebra.cholesky!(::Factor, ::Union{SparseMatrixCSC{T}, SparseMatrixCSC{Co
                                           RealHermSymComplexHerm{T,<:SparseMatrixCSC}}) where {T<:Real}
 # documents the method of SparseArrays, which calls the one below
 sparse_refactorize!(::typeof(cholesky), F::Factor{Tv,Ti}, A::_CholmodRefactorMatrix; kws...) where {Tv,Ti} =
-    cholesky!(F, Sparse{Tv,Ti}(A); _cholmodrefactorkeywords(cholesky!; kws...)...)
+    cholesky!(F, Sparse{Tv,Ti}(A); _cholmodrefactorkeywords(cholesky, cholesky!; kws...)...)
 
 function cholesky(A::Sparse; shift::Real=0.0, check::Bool = true,
     perm::Union{Nothing,AbstractVector{<:Integer}}=nothing)
@@ -1968,8 +1971,9 @@ have the type tag, it must itself be symmetric or Hermitian.
 `A` must have the sparsity pattern of the matrix that `F` was computed from, since only
 the numerical factorization is redone.
 
-It takes the keywords `shift` and `check` of [`ldlt`](@ref), and throws an `ArgumentError`
-for any other.
+It takes the keywords `shift` and `check` of [`ldlt`](@ref), and `reuse_symbolic = true`, as
+it always reuses the analysis of the pattern in `F`; it throws an `ArgumentError` for
+`reuse_symbolic = false` and for any other keyword.
 
 See also [`ldlt`](@ref).
 
@@ -1995,7 +1999,7 @@ LinearAlgebra.ldlt!(::Factor, ::Union{SparseMatrixCSC{T}, SparseMatrixCSC{Comple
                                       RealHermSymComplexHerm{T,<:SparseMatrixCSC}}) where {T<:Real}
 # documents the method of SparseArrays, which calls the one below
 sparse_refactorize!(::typeof(ldlt), F::Factor{Tv,Ti}, A::_CholmodRefactorMatrix; kws...) where {Tv,Ti} =
-    ldlt!(F, Sparse{Tv,Ti}(A); _cholmodrefactorkeywords(ldlt!; kws...)...)
+    ldlt!(F, Sparse{Tv,Ti}(A); _cholmodrefactorkeywords(ldlt, ldlt!; kws...)...)
 
 function ldlt(A::Sparse; shift::Real=0.0, check::Bool = true,
     perm::Union{Nothing,AbstractVector{<:Integer}}=nothing)
@@ -2313,8 +2317,11 @@ _widenindex(X::SparseVector{Tv,Ti}, ::Type{TiB}) where {Tv,Ti,TiB} =
 _widenindex(X::SparseMatrixCSC{Tv,Ti}, ::Type{TiB}) where {Tv,Ti,TiB} =
     convert(SparseMatrixCSC{Tv,promote_type(Ti,TiB)}, X)
 
-# `F` and `F'` solve the same system, with `F` itself, as the factorized matrix is Hermitian.
-const FactorOrAdjoint = Union{Factor,AdjointFactorization{<:Any,<:Factor}}
+# `F`, `F'` and, for a real `F`, `transpose(F)` solve the same system, with `F` itself, as the
+# factorized matrix is Hermitian.
+const FactorSameSystem = Union{Factor,AdjointFactorization{<:Any,<:Factor},TransposeFactorization{<:Real,<:Factor}}
+_factor(L::Factor) = L
+_factor(L::FactorSameSystem) = parent(L)
 
 # `F`, `F'` and `transpose(F)` take `\`, `/`, `ldiv!` and `rdiv!` with Julia arrays from
 # SparseArrays, as a `SparseFactorization`, through `sparse_ldiv!` and `sparse_ldiv` below. A
@@ -2329,9 +2336,8 @@ const FactorOrAdjoint = Union{Factor,AdjointFactorization{<:Any,<:Factor}}
 const FactorComponentRHS = Union{StridedVecOrMatMaybeAdjOrTrans, SparseVectorOrMatrixCSC, AdjOrTrans{<:Any,<:SparseMatrixCSC}}
 \(adjL::Adjoint{<:Any,<:FactorComponent}, B::FactorComponentRHS) = (L = parent(adjL); adjoint(L)\B)
 
-(\)(L::Factor{T}, B::Dense{T2}) where {T<:VTypes, T2<:VTypes} = solve(CHOLMOD_A, L, B)
-(\)(L::FactorOrAdjoint, B::Sparse) = spsolve(CHOLMOD_A, L isa Factor ? L : parent(L), B)
-\(adjL::AdjointFactorization{<:VTypes,<:Factor}, B::Dense) = (L = parent(adjL); solve(CHOLMOD_A, L, B))
+(\)(L::FactorSameSystem, B::Dense) = solve(CHOLMOD_A, _factor(L), B)
+(\)(L::FactorSameSystem, B::Sparse) = spsolve(CHOLMOD_A, _factor(L), B)
 
 # Julia array -> fill dense_b fields and return pointer to it
 # CHOLMOD Dense object -> struct is already set up by CHOLMOD, return b.ptr directly
@@ -2479,6 +2485,27 @@ function LinearAlgebra.Factorization{S}(L::Factor{T}) where {S<:VTypes,T}
     G isa Factorization{S} ||
         throw(ArgumentError(lazy"a $(typeof(L)) converts only to a wider precision of its own real or complex eltype, not to $S"))
     return G
+end
+
+# A `Dense` output has no `setindex!`, so `ldiv!` solves into a Julia array of its memory,
+# which then takes every right-hand side that an array does. `mightalias` cannot tell that
+# array from a `B` that shares the memory of `X`, such as `X` itself, so `B` is copied first.
+const FactorOrAdjTrans = Union{Factor,AdjointFactorization{<:Any,<:Factor},TransposeFactorization{<:Any,<:Factor}}
+function _dense_array(X::Dense)
+    s = unsafe_load(structpointer(X))
+    A = unsafe_wrap(Array, pointer(X), (Int(s.d), Int(s.ncol)); own = false)
+    return s.d == s.nrow ? A : view(A, 1:Int(s.nrow), :)
+end
+for TB in (:AbstractVector, :AbstractMatrix)
+    @eval function ldiv!(X::Dense, L::FactorOrAdjTrans, B::$TB; kws...)
+        Base.mightalias(X, B) && (B = copy(B))
+        GC.@preserve X ldiv!(_dense_array(X), L, B; kws...)
+        return X
+    end
+end
+function ldiv!(L::FactorOrAdjTrans, B::Dense; kws...)
+    GC.@preserve B ldiv!(L, _dense_array(B); kws...)
+    return B
 end
 
 ## Other convenience methods

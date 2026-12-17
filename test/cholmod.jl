@@ -328,6 +328,15 @@ end
     fill!(x2, 0)
     ldiv!(x2, factor, CHOLMOD.Dense(b))
     @test x2 ≈ x
+    # and a CHOLMOD.Dense output takes any right-hand side, itself included
+    D = CHOLMOD.Dense(zero(x))
+    @test ldiv!(D, factor, 1:10) === D
+    @test Vector(D) ≈ factor \ Tv[1:10;]
+    copyto!(D, CHOLMOD.Dense(b))
+    @test Vector(ldiv!(D, factor, D)) ≈ x
+    # the transpose of a real factor solves CHOLMOD's own right-hand sides in them
+    @test Vector((transpose(factor) \ CHOLMOD.Dense(b))::CHOLMOD.Dense{Tv}) ≈ x
+    @test sparse((transpose(factor) \ CHOLMOD.Sparse(sparse(B)))::CHOLMOD.Sparse{Tv}) ≈ X
 
     # with the workspace reused, the remaining 16 bytes come from CHOLMOD internals
     @test allocated_bytes(ldiv!, x2, factor, b; workspace = ws) <= 16
@@ -700,7 +709,10 @@ end
     F = ldlt(A1pdSparse, shift=2)
     @test isa(CHOLMOD.Sparse(F), CHOLMOD.Sparse{elty, Ti})
     @test CHOLMOD.Sparse(ldlt!(copy(F), A1pd, shift=2.0)) ≈ sparse(CHOLMOD.Sparse(F)) # surprisingly, this can cause small ulp size changes so we cannot test exact equality
-    @test_throws "`CHOLMODSolver` takes the keywords `shift` and `check` of `ldlt!`, not `perm`" ldlt!(F, A1pd; perm = 1:5)
+    @test_throws "`CHOLMODSolver` takes the keywords `shift`, `check` and `reuse_symbolic` of `ldlt!`, not `perm`" ldlt!(F, A1pd; perm = 1:5)
+    # the analysis of the pattern is always reused
+    @test CHOLMOD.Sparse(ldlt!(copy(F), A1pd; shift = 2.0, reuse_symbolic = true)) ≈ sparse(CHOLMOD.Sparse(F))
+    @test_throws "Compute a new factorization with `ldlt`" ldlt!(F, A1pd; reuse_symbolic = false)
 
     @test isa(CHOLMOD.factor_to_sparse!(F), CHOLMOD.Sparse)
     @test_throws CHOLMOD.CHOLMODException CHOLMOD.factor_to_sparse!(F)
