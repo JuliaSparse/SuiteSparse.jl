@@ -71,10 +71,11 @@ To solve several systems with one matrix, factorize once. `F \ B` takes a vector
 matrix of right-hand sides, and `ldiv!(x, F, b)` writes into `x`.
 
 `ldiv!` allocates scratch space on each call. To avoid that in a loop, create a workspace
-once and pass it with the `workspace` keyword:
-[`UMFPACK.UmfpackWS(F)`](@ref SuiteSparse.UMFPACK.UmfpackWS) for `lu`,
+once with `SparseArrays.sparse_workspace(F)`, as for any sparse factorization, and pass it
+with the `workspace` keyword, as in `ldiv!(x, F, b; workspace = ws)`. It is an
+[`UMFPACK.UmfpackWS(F)`](@ref SuiteSparse.UMFPACK.UmfpackWS) for `lu`, a
 [`CHOLMOD.CholmodWS(F)`](@ref SuiteSparse.CHOLMOD.CholmodWS) for `cholesky` and `ldlt`,
-and [`SPQR.SpqrWS(F)`](@ref SuiteSparse.SPQR.SpqrWS) for `qr`. A workspace can be reused,
+and an [`SPQR.SpqrWS(F)`](@ref SuiteSparse.SPQR.SpqrWS) for `qr`. A workspace can be reused,
 but not by two calls at once; `similar(ws)` makes another one.
 
 For a new matrix with the same sparsity pattern, `lu!(F, A2)`,
@@ -158,7 +159,8 @@ julia> issuccess(cholesky(N; check = false)), issuccess(ldlt(N; check = false))
 A solve (`\` or `ldiv!`, with `F`, `F'` or `transpose(F)`) only reads the factorization,
 and so do `det`, `logdet` and the factor properties. Any number of tasks can therefore use
 one factorization at the same time. Give each task its own workspace, made with
-`similar(ws)`, to avoid allocating in `ldiv!`.
+`SparseArrays.sparse_workspace(F)` or `similar(ws)`, to avoid allocating in `ldiv!`: one
+workspace shared by two tasks gives wrong results, without an error.
 
 ```julia
 F = lu(A)                       # or cholesky(A), or qr(A)
