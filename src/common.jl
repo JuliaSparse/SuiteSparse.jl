@@ -43,7 +43,7 @@ end
 # The forms of a sparse operand that the solvers take by converting it, as in SparseArrays,
 # from its public types: views of whole columns, adjoints and transposes.
 using SparseArrays: AbstractSparseMatrixCSC, AbstractSparseVector, SparseMatrixCSC
-using LinearAlgebra: Adjoint, Transpose, AdjointFactorization, TransposeFactorization, Factorization, ldiv!
+using LinearAlgebra: Transpose
 const SparseMatrixCSCView{Tv,Ti} = SubArray{Tv,2,<:AbstractSparseMatrixCSC{Tv,Ti},
     Tuple{Base.Slice{Base.OneTo{Int}},I}} where {I<:AbstractUnitRange{<:Integer}}
 const SparseMatrixCSCOrView{Tv,Ti} = Union{AbstractSparseMatrixCSC{Tv,Ti}, SparseMatrixCSCView{Tv,Ti}}
@@ -55,11 +55,9 @@ const SparseVectorView{Tv,Ti} = SubArray{Tv,1,<:AbstractSparseVector{Tv,Ti},<:Tu
 const SparseVectorOrView{Tv,Ti} = Union{AbstractSparseVector{Tv,Ti}, SparseColumnView{Tv,Ti}, SparseVectorView{Tv,Ti}}
 const SparseVectorPartialView{Tv,Ti} = SubArray{Tv,1,<:AbstractSparseVector{Tv,Ti},<:Tuple{AbstractUnitRange},false}
 const SparseMatrixCSCLazyConj = AdjOrTrans{<:Any,<:AdjOrTrans{<:Any,<:SparseMatrixCSCOrColumnSubset}}
-# a sparse right-hand side of `\`, a left-hand side of `/`, and an operand of a product with Q
+# a sparse right-hand side of `\`, and an operand of a product with Q
 const SparseSolveRHS = Union{SparseMatrixCSCOrColumnSubset, AdjOrTrans{<:Any,<:SparseMatrixCSCOrColumnSubset},
                              SparseMatrixCSCLazyConj, SparseVectorOrView, SparseVectorPartialView}
-const SparseRowVector = AdjOrTrans{<:Any,<:Union{SparseVectorOrView,SparseVectorPartialView}}
-const SparseRDivLHS = Union{SparseMatrixCSCOrView, AdjOrTrans{<:Any,<:SparseMatrixCSCOrView}, SparseRowVector}
 const SparseQMatOperand = Union{SparseMatrixCSCOrView, AdjOrTrans{<:Any,<:SparseMatrixCSCOrView},
                                 Transpose{<:Any,<:SparseVectorOrView}}
 const SparseQVecOperand = Union{AbstractSparseVector, SparseVectorOrView, SparseVectorPartialView}
@@ -73,39 +71,3 @@ function _checkconvertible(::Type{T}, vals::AbstractArray) where {T}
     end
     return nothing
 end
-
-# `B / F` for a sparse `B` through `\` of the adjoints, X * F == B is F' * X' == B', or of the
-# transposes where that unwraps `F`, as no solver takes the adjoint of a transpose
-function _factorization_rdiv(B, F)
-    op = F isa TransposeFactorization ? transpose : adjoint
-    return copy(op(op(F) \ _sparsecsc(op(_rowmatrix(B)))))
-end
-_rowmatrix(B) = B
-_rowmatrix(B::SparseRowVector) = SparseMatrixCSC(B)
-_sparsecsc(B::AbstractSparseMatrixCSC) = B
-_sparsecsc(B::Union{SparseMatrixCSCColumnSubset,AdjOrTrans{<:Any,<:SparseMatrixCSCOrColumnSubset}}) = SparseMatrixCSC(B)
-_sparsecsc(B::Adjoint{<:Any,<:AdjOrTrans{<:Any,<:SparseMatrixCSCOrColumnSubset}}) = copy(adjoint(_sparsecsc(parent(B))))
-_sparsecsc(B::Transpose{<:Any,<:AdjOrTrans{<:Any,<:SparseMatrixCSCOrColumnSubset}}) = copy(transpose(_sparsecsc(parent(B))))
-
-# `X * G = B` for a factorization `G`, `F`, `F'` or `transpose(F)`, is solved in place as
-# `op(G) * op(X) = op(B)`, with the `op`, `adjoint` or `transpose`, that unwraps `B`, or else
-# `G`, so that neither side is wrapped twice and the solvers' in-place `ldiv!` takes both.
-function _rdiv_factorization!(B::AbstractMatrix, G::Factorization)
-    if B isa Adjoint
-        _ldiv_unwrapped!(adjoint(G), parent(B))
-    elseif B isa Transpose
-        _ldiv_unwrapped!(transpose(G), parent(B))
-    elseif G isa AdjointFactorization
-        _ldiv_unwrapped!(parent(G), adjoint(B))
-    else
-        _ldiv_unwrapped!(transpose(G), transpose(B))
-    end
-    return B
-end
-# `adjoint(transpose(F))` and `transpose(adjoint(F))` of a complex `F` are `conj(F)`, which no
-# solver takes: `conj(F) * Y = P` is `F * conj(Y) = conj(P)`, solved in a copy so that a solve
-# that throws leaves `P` untouched.
-_ldiv_unwrapped!(H::Union{AdjointFactorization{<:Any,<:TransposeFactorization},
-                          TransposeFactorization{<:Any,<:AdjointFactorization}}, P) =
-    copyto!(P, conj!(ldiv!(parent(parent(H)), conj(P))))
-_ldiv_unwrapped!(H, P) = ldiv!(H, P)

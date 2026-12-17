@@ -324,7 +324,7 @@ end
     @test ws2 === ws3 !== ws
     @test !CHOLMOD.free!(ws2)
 
-    # a CHOLMOD.Dense right-hand side is passed to CHOLMOD as it is
+    # a CHOLMOD.Dense right-hand side solves as any other matrix
     fill!(x2, 0)
     ldiv!(x2, factor, CHOLMOD.Dense(b))
     @test x2 ≈ x
