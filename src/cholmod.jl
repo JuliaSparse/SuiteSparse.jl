@@ -2170,8 +2170,10 @@ vector or matrix `C`. The result is a simplicial LDLᵀ factorization, as for
 and only real factorizations are supported.
 
 A downdate of a positive definite `A` can leave a matrix that is not. An indefinite
-`A - C*C'` has a valid LDLᵀ factorization, with negative entries in `D`, which solves and
-gives the determinant as `ldlt` of that matrix does. A singular one is not detected:
+`A - C*C'` is factorized as LDLᵀ, with negative entries in `D`, in the fill-reducing order
+that `F` was computed in for `A`. In that order the factorization can meet a zero or a tiny
+pivot, and then solve inaccurately, even where `A - C*C'` is nonsingular; factorize it anew
+with `ldlt` when it may have become indefinite. A singular result is not detected:
 `issuccess(F)` stays `true`, but solves give entries that are `Inf` or `NaN`.
 """
 function sparse_lowrankdowndate!(F::Factor{Tv,Ti}, C::SparseMatrixCSC{Tv,Ti}) where {Tv<:VTypes,Ti}
