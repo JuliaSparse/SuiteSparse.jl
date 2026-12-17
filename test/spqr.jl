@@ -343,6 +343,12 @@ end
     b = BigFloat[1, 2, 3]
     @test qr(A) isa QR{BigFloat}
     @test A \ b ≈ Matrix(A) \ b
+    W = copy(A')
+    @test lq(W) \ b[1:2] ≈ W \ b[1:2] ≈ Matrix(W) \ b[1:2]
+    @test qr(SparseMatrixCSC{Float64,Int16}(A)) isa QR{Float64}
+    # nor one of a `Real` that does not convert to `Float64`, or of an abstract eltype
+    @test qr(sparse(DualNumber.([1.0 2; 3 4]))) isa QR{DualNumber}
+    @test qr(SparseMatrixCSC{Real}(A)) isa QR{BigFloat}
 end
 
 @testset "propertynames of QRSparse" begin
