@@ -5,7 +5,7 @@ using Test
 
 using SuiteSparse.SPQR
 using SuiteSparse.CHOLMOD
-using LinearAlgebra: I, istril, istriu, lq, norm, qr, rank, rmul!, lmul!, ldiv!, mul!, factorize, Adjoint, Transpose, ColumnNorm, RowMaximum, NoPivot
+using LinearAlgebra: I, istril, istriu, lq, norm, qr, rank, rmul!, lmul!, ldiv!, mul!, factorize, Adjoint, Transpose, ColumnNorm, RowMaximum, NoPivot, QR
 using SparseArrays: SparseArrays, sparse, spzeros, SparseMatrixCSC, nnz, nonzeros
 using SuiteSparse
 isdefined(Main, :SparseTestHelpers) || Base.include(Main, joinpath(@__DIR__, "testhelpers.jl"))
@@ -335,6 +335,14 @@ end
     # SPQR has no precision for a BigFloat right-hand side to convert the factorization to
     @test qr(B) \ BigFloat[1, 2] ≈ Matrix(B) \ [1, 2]
     end
+end
+
+@testset "a matrix that SPQR does not take" begin
+    # LinearAlgebra's generic QR factorization computes it, as without SuiteSparse.jl
+    A = sparse(BigFloat[1 2; 3 4; 5 6])
+    b = BigFloat[1, 2, 3]
+    @test qr(A) isa QR{BigFloat}
+    @test A \ b ≈ Matrix(A) \ b
 end
 
 @testset "propertynames of QRSparse" begin

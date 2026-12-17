@@ -389,7 +389,10 @@ end
 solver_matrixtype(::typeof(qr), ::SPQRSolver, ::Type{MT}) where {T<:Union{SPQRDirect,SPQRNarrow},Ti<:CHOLMOD.ITypes,MT<:SparseMatrixCSC{T,Ti}} = MT
 solver_matrixtype(::typeof(qr), ::SPQRSolver, ::Type{<:SparseMatrixCSC{T,Ti}}) where {T,Ti<:CHOLMOD.ITypes} =
     T <: Union{AbstractFloat,Complex{<:AbstractFloat}} ? nothing : SparseMatrixCSC{T <: Complex ? ComplexF64 : Float64,Ti}
-default_solver(::typeof(qr), ::Type{<:SparseMatrixCSC}) = SPQRSolver()
+# the default for exactly the matrices that SPQR takes, which leaves any other, such as one of
+# `BigFloat`, to LinearAlgebra's generic QR factorization
+default_solver(f::typeof(qr), ::Type{MT}) where {MT<:SparseMatrixCSC} =
+    solver_matrixtype(f, SPQRSolver(), MT) === nothing ? nothing : SPQRSolver()
 
 
 function LinearAlgebra.lmul!(Q::QRSparseQ, A::StridedVecOrMat)
