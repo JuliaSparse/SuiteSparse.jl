@@ -237,14 +237,24 @@ struct UmfpackWS{T<:UMFITypes}
     Wi::Vector{T}
     W::Vector{Float64}
     info::Vector{Float64}
+    # a column of the right-hand side of a solve in place, which UMFPACK cannot do: a
+    # `Float64`, or the real and imaginary parts of a `ComplexF64`, one after the other
+    rhs::Vector{Float64}
 end
 
+UmfpackWS{T}(Wi::Vector{T}, W::Vector{Float64}, info::Vector{Float64}) where {T<:UMFITypes} =
+    UmfpackWS{T}(Wi, W, info, Float64[])
+UmfpackWS(Wi::Vector{T}, W::Vector{Float64}, info::Vector{Float64}) where {T<:UMFITypes} =
+    UmfpackWS{T}(Wi, W, info)
 # UMFPACK marks an entry of `info` that it has not set with -1
 UmfpackWS{T}(Wi::Vector{T}, W::Vector{Float64}) where {T<:UMFITypes} =
     UmfpackWS{T}(Wi, W, fill(-1.0, UMFPACK_INFO))
 UmfpackWS(Wi::Vector{T}, W::Vector{Float64}) where {T<:UMFITypes} = UmfpackWS{T}(Wi, W)
-# the arrays the workspace is stored in, for the aliasing checks
+# the arrays the workspace is stored in, for the aliasing checks; `rhs` is not handed out
 LinearAlgebra.aliasparts(ws::UmfpackWS) = (ws.Wi, ws.W, ws.info)
+# the column of the right-hand side, which grows to `n` entries of `T`
+_rhscolumn(ws::UmfpackWS, ::Type{Float64}, n) = resize!(ws.rhs, n)
+_rhscolumn(ws::UmfpackWS, ::Type{ComplexF64}, n) = reinterpret(ComplexF64, resize!(ws.rhs, 2n))
 
 UmfpackWS{T}(Wisize::Integer, Wsize::Integer) where {T<:UMFITypes} =
     UmfpackWS{T}(Vector{T}(undef, Wisize), Vector{Float64}(undef, Wsize))
@@ -1174,11 +1184,19 @@ function sparse_ldiv!(X::StridedVecOrMat{T}, lu::UmfpackLU{T}, B::StridedVecOrMa
                        workspace::Union{Nothing,UmfpackWS} = nothing) where {T}
     LinearAlgebra.checkaliasing(X, lu)
     _check_workspace_aliasing(workspace, X, B, lu)
-    # UMFPACK writes the solution apart from the right-hand side
-    X === B && (B = copy(B))
     ws = workspace === nothing ? UmfpackWS(lu) : workspace
-    for col in axes(X, 2)
-        solve!(view(X, :, col), lu, view(B, :, col), _umfpack_sys(op); workspace = ws)
+    sys = _umfpack_sys(op)
+    if X === B
+        # UMFPACK writes the solution apart from the right-hand side, so a solve in place
+        # copies each column into the workspace first
+        b = _rhscolumn(ws, T, size(B, 1))
+        for col in axes(X, 2)
+            solve!(view(X, :, col), lu, copyto!(b, view(B, :, col)), sys; workspace = ws)
+        end
+    else
+        for col in axes(X, 2)
+            solve!(view(X, :, col), lu, view(B, :, col), sys; workspace = ws)
+        end
     end
     return X
 end

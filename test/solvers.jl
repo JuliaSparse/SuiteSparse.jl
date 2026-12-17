@@ -385,6 +385,8 @@ end
         @test ldiv!(G, copy(b); workspace = ws) ≈ x
         @static if COMPREHENSIVE
         wrap === identity && @test ldiv!(similar([b b]), G, [b b]; workspace = ws) ≈ [x x]
+        # in place, the workspace's copy of the right-hand side grows to two columns
+        wrap === identity && @test ldiv!(G, [b 2b]; workspace = ws) ≈ [x 2x]
         # a workspace can be built from the wrapper as well
         if wrap !== identity
             wsG = fact === lu ? SuiteSparse.UMFPACK.UmfpackWS(G) :
