@@ -2449,8 +2449,9 @@ function sparse_ldiv!(X::StridedVecOrMat{T}, L::Factor{T,Ti}, B::StridedVecOrMat
                       workspace::Union{Nothing,CholmodWS{Ti}} = nothing) where {T,Ti,Op}
     issuccess(L) || throw(factorization_exception(L))
     conjugate = op === transpose && T <: Complex
-    # CHOLMOD writes the solution apart from the right-hand side, into a contiguous array
-    (X === B || conjugate) && (B = conjugate ? conj(B) : copy(B))
+    # CHOLMOD writes the solution apart from the right-hand side, into a contiguous array, and
+    # reads a right-hand side with unit stride, which LAPACK's layout leaves free for one row
+    (X === B || conjugate || stride(B, 1) != 1) && (B = conjugate ? conj(B) : copy(B))
     Y = _contiguous(X) ? X : Array{T}(undef, size(X))
     ws = workspace === nothing ? CholmodWS{Ti}() : workspace
     try
@@ -2462,15 +2463,23 @@ function sparse_ldiv!(X::StridedVecOrMat{T}, L::Factor{T,Ti}, B::StridedVecOrMat
     conjugate && conj!(X)
     return X
 end
-function sparse_ldiv(L::Factor{T}, B::SparseMatrixCSC{T,Ti}, op::Op) where {T,Ti,Op}
-    op === transpose && T <: Complex && return conj(sparse_ldiv(L, conj(B), identity))
-    return convert(SparseMatrixCSC{T,Ti}, SparseMatrixCSC(spsolve(CHOLMOD_A, L, _sparse_rhs(B))))
+# also for a `B` of a wider eltype, which CHOLMOD solves sparse with the factor converted to it
+sparse_ldiv(L::Factor{T}, B::SparseMatrixCSC{T,Ti}, op::Op) where {T,Ti,Op} = _cholmod_sparse_ldiv(L, B, op)
+sparse_ldiv(L::Factor, B::SparseMatrixCSC{S,Ti}, op::Op) where {S<:VTypes,Ti,Op} = _cholmod_sparse_ldiv(L, B, op)
+function _cholmod_sparse_ldiv(L::Factor{T}, B::SparseMatrixCSC{S,Ti}, op) where {T,S,Ti}
+    op === transpose && T <: Complex && return conj(_cholmod_sparse_ldiv(L, conj(B), identity))
+    return convert(SparseMatrixCSC{S,Ti}, SparseMatrixCSC(spsolve(CHOLMOD_A, L, _sparse_rhs(B))))
 end
 # CHOLMOD writes a solution with no gap between its columns
 _contiguous(x::StridedVecOrMat) = stride(x, 1) == 1 && stride(x, 2) == size(x, 1)
 # the factor in a wider precision, with which `F \ B` solves for a `B` of that eltype
 LinearAlgebra.Factorization{T}(L::Factor{T}) where {T<:VTypes} = L
-LinearAlgebra.Factorization{S}(L::Factor) where {S<:VTypes} = _in_precision(L, S)
+function LinearAlgebra.Factorization{S}(L::Factor{T}) where {S<:VTypes,T}
+    G = _in_precision(L, S)
+    G isa Factorization{S} ||
+        throw(ArgumentError(lazy"a $(typeof(L)) converts only to a wider precision of its own real or complex eltype, not to $S"))
+    return G
+end
 
 ## Other convenience methods
 function diag(F::Factor{Tv, Ti}) where {Tv, Ti}

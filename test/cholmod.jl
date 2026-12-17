@@ -1361,6 +1361,14 @@ end
     @test @inferred(F32 \ b)::Vector{Tv} ≈ Matrix(A) \ b rtol = sqrt(eps(Float32))
     @test ldiv!(zeros(Tv, 3), F32, b) == F32 \ b
     @test (M / F32)::Matrix{Tv} ≈ M / Matrix(A) rtol = sqrt(eps(Float32))
+    # but not to a narrower one
+    @test_throws ArgumentError SparseArrays.LinearAlgebra.Factorization{Float32}(F)
+    # a sparse right-hand side of a wider eltype is solved sparse, by CHOLMOD
+    @test which(SparseArrays.sparse_ldiv, Tuple{typeof(F32), SparseMatrixCSC{Complex{Tv},Ti}, typeof(identity)}).module === CHOLMOD
+    @test F32 \ sparse(Complex{Tv}[1, 0, 2im]) ≈ Matrix(A) \ Complex{Tv}[1, 0, 2im] rtol = sqrt(eps(Float32))
+    # a right-hand side of one row with a stride other than 1
+    F1 = cholesky(SparseMatrixCSC{Tv,Ti}(fill(Tv(2), 1, 1)))
+    @test F1 \ view(Tv[4, 0, 0], 1:2:1) ≈ Tv[2]
     end
 end
 
