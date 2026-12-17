@@ -264,6 +264,8 @@ end
     eltyA <: Real && @test B * F.Q' ≈ eltyA.(B) * F.Q'
     # a solve converts F to the precision of the solution, as dense `\` does
     @test @inferred(F \ b) isa Vector{widen(eltyA)}
+    # and does not use the workspace for F in its own precision
+    @test ldiv!(zeros(widen(eltyA), n), F, b; workspace = SparseArrays.sparse_workspace(F)) ≈ F \ b
     end
 end
 

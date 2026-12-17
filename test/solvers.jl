@@ -365,8 +365,10 @@ end
         ("qr", qr, sparse([4.0 1 0; 1 4 1; 0 1 4] + im * [0 1 0; 0 0 1; 1 0 0])))
     F = fact(M)
     b = ComplexF64[1, 2, 3]
-    ws = fact === lu ? SuiteSparse.UMFPACK.UmfpackWS(F) :
-         fact === cholesky ? SuiteSparse.CHOLMOD.CholmodWS(F) : SuiteSparse.SPQR.SpqrWS(F)
+    # SparseArrays' `sparse_workspace` gives the solver's own workspace
+    ws = SparseArrays.sparse_workspace(F)
+    @test ws isa (fact === lu ? SuiteSparse.UMFPACK.UmfpackWS :
+                  fact === cholesky ? SuiteSparse.CHOLMOD.CholmodWS : SuiteSparse.SPQR.SpqrWS)
     # the adjoint of a Cholesky factorization solves the same system as the factorization,
     # so its transpose is the wrapper that takes a path of its own
     for wrap in (identity, (@static COMPREHENSIVE ? (adjoint, transpose) : fact === cholesky ? (transpose,) : (adjoint,))...)

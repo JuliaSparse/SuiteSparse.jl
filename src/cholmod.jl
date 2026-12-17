@@ -26,7 +26,7 @@ using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval
 import .._throwsolverkeywords, ..SparseSolveRHS
 import SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_ldiv,
-    sparse_refactorize!, sparse_logabsdet, sparse_det, sparse_rcond
+    sparse_refactorize!, sparse_logabsdet, sparse_det, sparse_rcond, sparse_workspace
 using SparseArrays: SparseSolver, SparseFactorization
 struct CHOLMODSolver <: SparseSolver end
 export
@@ -416,8 +416,9 @@ nothing done to one affects the other.
 
 CHOLMOD owns the memory, which is released by a finalizer. The pointer is null after
 deserialization, and using such a factorization throws an `ArgumentError`. `ldiv!` takes
-an optional [`CHOLMOD.CholmodWS`](@ref SuiteSparse.CHOLMOD.CholmodWS) to avoid
-allocating. A solve (`\\` or `ldiv!`) only reads `F` and takes no lock, so several tasks
+an optional [`CHOLMOD.CholmodWS`](@ref SuiteSparse.CHOLMOD.CholmodWS), which
+`SparseArrays.sparse_workspace(F)` returns, to avoid allocating. A solve (`\\` or `ldiv!`)
+only reads `F` and takes no lock, so several tasks
 can solve with one `F` at the same time, provided that none of them refactorizes or
 updates it meanwhile; those calls take a lock internal to `F`. A solve for a wider eltype
 than that of `F`, such as `Float64` for a `Float32` `F`, solves with a copy of `F` converted
@@ -2358,6 +2359,7 @@ end
     CHOLMOD.CholmodWS(F::CHOLMOD.Factor)
 
 Scratch space for `ldiv!(x, F, b; workspace)`, which makes repeated solves allocation-free.
+`SparseArrays.sparse_workspace(F)` returns one, as for any sparse factorization.
 Without it, `ldiv!` allocates its scratch space on each call. A workspace can be reused with
 any `Factor` of the same index type, but not by two calls at once. Its memory is released
 by a finalizer or by `CHOLMOD.free!`.
@@ -2379,6 +2381,7 @@ end
 CholmodWS(::Factor{<:Any, Ti}) where {Ti} = CholmodWS{Ti}()
 CholmodWS(F::Union{AdjointFactorization{<:Any,<:Factor},
                         TransposeFactorization{<:Any,<:Factor}}) = CholmodWS(parent(F))
+sparse_workspace(F::Factor) = CholmodWS(F)
 Base.similar(::CholmodWS{Ti}) where {Ti} = CholmodWS{Ti}()
 # A field-wise copy would share the Y/E handles and free them twice; the fresh workspace is
 # memoized so repeated references in the copied object graph resolve to one copy.
