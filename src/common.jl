@@ -43,10 +43,6 @@ end
 # The forms of a sparse operand that the solvers take by converting it, as in SparseArrays,
 # from its public types: views of whole columns, adjoints and transposes.
 using SparseArrays: AbstractSparseMatrixCSC, AbstractSparseVector, SparseMatrixCSC
-using LinearAlgebra: Transpose
-const SparseMatrixCSCView{Tv,Ti} = SubArray{Tv,2,<:AbstractSparseMatrixCSC{Tv,Ti},
-    Tuple{Base.Slice{Base.OneTo{Int}},I}} where {I<:AbstractUnitRange{<:Integer}}
-const SparseMatrixCSCOrView{Tv,Ti} = Union{AbstractSparseMatrixCSC{Tv,Ti}, SparseMatrixCSCView{Tv,Ti}}
 const SparseMatrixCSCColumnSubset{Tv,Ti} = SubArray{Tv,2,<:AbstractSparseMatrixCSC{Tv,Ti},
     Tuple{Base.Slice{Base.OneTo{Int}},I}} where {I<:AbstractVector{<:Integer}}
 const SparseMatrixCSCOrColumnSubset{Tv,Ti} = Union{AbstractSparseMatrixCSC{Tv,Ti}, SparseMatrixCSCColumnSubset{Tv,Ti}}
@@ -55,12 +51,9 @@ const SparseVectorView{Tv,Ti} = SubArray{Tv,1,<:AbstractSparseVector{Tv,Ti},<:Tu
 const SparseVectorOrView{Tv,Ti} = Union{AbstractSparseVector{Tv,Ti}, SparseColumnView{Tv,Ti}, SparseVectorView{Tv,Ti}}
 const SparseVectorPartialView{Tv,Ti} = SubArray{Tv,1,<:AbstractSparseVector{Tv,Ti},<:Tuple{AbstractUnitRange},false}
 const SparseMatrixCSCLazyConj = AdjOrTrans{<:Any,<:AdjOrTrans{<:Any,<:SparseMatrixCSCOrColumnSubset}}
-# a sparse right-hand side of `\`, and an operand of a product with Q
+# a sparse right-hand side of `\`
 const SparseSolveRHS = Union{SparseMatrixCSCOrColumnSubset, AdjOrTrans{<:Any,<:SparseMatrixCSCOrColumnSubset},
                              SparseMatrixCSCLazyConj, SparseVectorOrView, SparseVectorPartialView}
-const SparseQMatOperand = Union{SparseMatrixCSCOrView, AdjOrTrans{<:Any,<:SparseMatrixCSCOrView},
-                                Transpose{<:Any,<:SparseVectorOrView}}
-const SparseQVecOperand = Union{AbstractSparseVector, SparseVectorOrView, SparseVectorPartialView}
 
 # Throw the conversion error of `copyto!(dest, vals)` before the solution is written to `dest`.
 # A loop that cannot throw compiles away.

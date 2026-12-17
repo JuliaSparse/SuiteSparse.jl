@@ -2,10 +2,10 @@
 
 module SPQR
 
-import Base: \, *, /
+import Base: \, /
 using Base: require_one_based_indexing
 using LinearAlgebra
-using LinearAlgebra: AbstractQ, AdjOrTrans, AdjointQ, AdjointAbsVec, TransposeAbsVec, AdjointFactorization, copy_similar
+using LinearAlgebra: AdjOrTrans, TransposeAbsVec, AdjointFactorization
 using ..LibSuiteSparse: SuiteSparseQR_C, SuiteSparseQR_i_C
 
 # ordering options */
@@ -30,10 +30,10 @@ const ORDERINGS = [ORDERING_FIXED, ORDERING_NATURAL, ORDERING_COLAMD, ORDERING_C
 
 using ..SparseArrays
 using ..SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
-import .._check_workspace_aliasing, .._throwsolverkeywords, ..SparseQMatOperand, ..SparseQVecOperand
+import .._check_workspace_aliasing, .._throwsolverkeywords
 import ..SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default
-using ..SparseArrays: SparseSolver, SparseFactorization
-import ..SparseArrays: sparse_ldiv!, sparse_rank, sparse_workspace
+using ..SparseArrays: SparseSolver, SparseFactorization, SparseQ
+import ..SparseArrays: sparse_ldiv!, sparse_rank, sparse_workspace, sparse_qmul!, sparse_rmulq!
 struct SPQRSolver <: SparseSolver end
 using ..CHOLMOD
 using ..CHOLMOD: change_stype!, free!
@@ -123,24 +123,6 @@ function _qr!(ordering::Integer, tol::Real, econ::Integer, getCTX::Integer,
     return rnk, _E, _HPinv
 end
 
-struct QRSparseQ{Tv,Ti<:Integer} <: AbstractQ{Tv}
-    factors::SparseMatrixCSC{Tv,Ti}
-    τ::Vector{Tv}
-    n::Int # Number of columns in original matrix
-end
-
-Base.size(Q::QRSparseQ) = (size(Q.factors, 1), size(Q.factors, 1))
-# the arrays `Q` is stored in, for LinearAlgebra's aliasing checks
-LinearAlgebra.aliasparts(Q::QRSparseQ) =
-    (LinearAlgebra.aliasparts(Q.factors)..., LinearAlgebra.aliasparts(Q.τ)...)
-# columns of the thin Q, which is the row count of R; SPQR stores only the reflectors it needs
-_thinwidth(Q::QRSparseQ) = min(size(Q.factors, 1), Q.n)
-
-Matrix{T}(Q::QRSparseQ) where {T} = lmul!(Q, Matrix{T}(I, size(Q, 1), min(size(Q, 1), Q.n)))
-QRSparseQ{T}(Q::QRSparseQ) where {T} =
-    QRSparseQ(convert(SparseMatrixCSC{T}, Q.factors), convert(Vector{T}, Q.τ), Q.n)
-Base.convert(::Type{AbstractQ{T}}, Q::QRSparseQ) where {T} = QRSparseQ{T}(Q)
-
 # Struct for storing sparse QR from SPQR such that
 # A[invperm(rpivinv), cpiv] = (I - factors[:,1]*τ[1]*factors[:,1]')*...*(I - factors[:,k]*τ[k]*factors[:,k]')*R
 # with k = size(factors, 2).
@@ -187,17 +169,28 @@ struct QRSparse{Tv,Ti} <: SparseFactorization{Tv,Ti}
     factors::SparseMatrixCSC{Tv,Ti}
     τ::Vector{Tv}
     R::SparseMatrixCSC{Tv,Ti}
-    Q::QRSparseQ{Tv,Ti}
     cpiv::Vector{Ti}
     rpivinv::Vector{Ti}
 end
+
+# `F.Q`, the `Q` of SparseArrays, which multiplies through `sparse_qmul!`; the type and the
+# fields of the former `QRSparseQ` struct remain
+const QRSparseQ{Tv,Ti} = SparseQ{Tv,QRSparse{Tv,Ti}}
+@inline function Base.getproperty(Q::QRSparseQ, d::Symbol)
+    F = getfield(Q, :factorization)
+    d === :factors && return getfield(F, :factors)
+    d === :τ && return getfield(F, :τ)
+    d === :n && return size(getfield(F, :R), 2)
+    return getfield(Q, d)
+end
+Base.propertynames(Q::QRSparseQ, private::Bool=false) =
+    private ? (:factors, :τ, :n, :factorization) : (:factors, :τ, :n)
 
 function QRSparse{Tv}(F::QRSparse{<:Number, Ti}) where {Tv, Ti}
     newfactors = convert(SparseMatrixCSC{Tv}, F.factors)
     newτ = convert(Vector{Tv}, F.τ)
     newR = convert(SparseMatrixCSC{Tv}, F.R)
-    newQ = QRSparseQ{Tv,Ti}(newfactors, newτ, size(newR, 2))
-    return QRSparse{Tv,Ti}(newfactors, newτ, newR, newQ, F.cpiv, F.rpivinv)
+    return QRSparse{Tv,Ti}(newfactors, newτ, newR, F.cpiv, F.rpivinv)
 end
 
 Base.size(F::QRSparse) = (size(F.factors, 1), size(F.R, 2))
@@ -306,7 +299,7 @@ julia> A = sparse([1,2,3,4], [1,1,2,2], [1.0,1.0,1.0,1.0])
 julia> qr(A)
 SuiteSparse.SPQR.QRSparse{Float64, Int64}
 Q factor:
-4×4 SuiteSparse.SPQR.QRSparseQ{Float64, Int64}:
+4×4 SparseArrays.SparseQ{Float64, SuiteSparse.SPQR.QRSparse{Float64, Int64}}:
  -0.707107   0.0        0.0       -0.707107
   0.0       -0.707107  -0.707107   0.0
   0.0       -0.707107   0.707107   0.0
@@ -370,9 +363,7 @@ function _spqr(A::SparseMatrixCSC{Tv, Ti}; tol=_default_tol(A), ordering=ORDERIN
         p, R = _fixed_pivots(R)
     end
 
-    return QRSparse(factors, τ, R,
-                    QRSparseQ(factors, τ, size(R, 2)),
-                    p, hpinv)
+    return QRSparse(factors, τ, R, p, hpinv)
 end
 
 const SPQRDirect = Union{Float64,ComplexF64}
@@ -402,14 +393,14 @@ sparse_solver_default(f::typeof(qr), ::Type{MT}) where {MT<:SparseMatrixCSC} =
     sparse_matrixtype(f, SPQRSolver(), MT) === nothing ? nothing : SPQRSolver()
 
 
-# Q is the product of the reflectors I - τ[l] * h_l * h_l', the columns h_l of `Q.factors`.
+# Q is the product of the reflectors I - τ[l] * h_l * h_l', the columns h_l of `factors`.
 # One kernel applies them to the rows of a matrix X from the right, X * op(Q), or with
 # `trans`, X * transpose(op(Q)), which is the left product op(Q) * B for X = transpose(B).
 # It reads each reflector once for every four rows, whose sums it keeps in registers, or with
 # `blocked`, updates for each entry h_i of the reflector the column X[:, i] at once, which is
 # faster for many rows when that column is contiguous.
-function _reflectrows!(X::AbstractMatrix, Q::QRSparseQ, adj::Bool, trans::Bool, blocked::Bool)
-    H, τ = Q.factors, Q.τ
+function _reflectrows!(X::AbstractMatrix, F::QRSparse, adj::Bool, trans::Bool, blocked::Bool)
+    H, τ = getfield(F, :factors), getfield(F, :τ)
     # the row indices of `factors` are columns of X, which the loops below read unchecked
     size(X, 2) == size(H, 1) || throw(DimensionMismatch(lazy"Q is $(size(H, 1))×$(size(H, 1)), but the operand has $(size(X, 2)) columns"))
     S = promote_type(eltype(X), eltype(H))
@@ -475,95 +466,30 @@ end
 # a function of its own, so that the closure does not capture the `s` it reassigns
 @inline _addrows(s::NTuple{N}, X, r, i, h) where {N} =
     ntuple(j -> @inbounds(s[j] + X[r + j - 1, i] * h), Val(N))
-# `blocked` pays for more than `_QROWS` rows, and `lmul!` copies B to its transpose for it
-# when the reflectors hold at least `_QCOPY` entries for each row of B, so that the copy is a
-# small part of the work. Both crossovers were measured.
+# `blocked` pays for more than `_QROWS` rows, and `sparse_qmul!` copies B to its transpose
+# for it when the reflectors hold at least `_QCOPY` entries for each row of B, so that the
+# copy is a small part of the work. Both crossovers were measured.
 const _QROWS = 15
 const _QCOPY = 16
 
-function _qlmul!(Q::QRSparseQ, A::StridedVecOrMat, adj::Bool)
-    LinearAlgebra.checkaliasing(A, Q)
-    if size(A, 1) != size(Q, 1)
-        throw(DimensionMismatch("size(Q) = $(size(Q)) but size(A) = $(size(A))"))
-    end
-    if size(A, 2) > _QROWS && nnz(Q.factors) >= _QCOPY * size(A, 1)
-        transpose!(A, _reflectrows!(copy(transpose(A)), Q, adj, true, true))
+# op(Q) * B, on the rows of transpose(B), copied when the reflectors outweigh the copy
+function sparse_qmul!(B::StridedVecOrMat{T}, F::QRSparse{T}, op) where {T}
+    if size(B, 2) > _QROWS && nnz(getfield(F, :factors)) >= _QCOPY * size(B, 1)
+        transpose!(B, _reflectrows!(copy(transpose(B)), F, op === adjoint, true, true))
     else
-        _reflectrows!(transpose(A), Q, adj, true, false)
+        _reflectrows!(transpose(B), F, op === adjoint, true, false)
     end
-    return A
+    return B
 end
-function _qrmul!(A::StridedMatrix, Q::QRSparseQ, adj::Bool)
-    LinearAlgebra.checkaliasing(A, Q)
-    if size(A, 2) != size(Q, 1)
-        throw(DimensionMismatch("size(Q) = $(size(Q)) but size(A) = $(size(A))"))
-    end
-    return _reflectrows!(A, Q, adj, false, size(A, 1) > _QROWS)
-end
-LinearAlgebra.lmul!(Q::QRSparseQ, A::StridedVecOrMat) = _qlmul!(Q, A, false)
-LinearAlgebra.lmul!(adjQ::AdjointQ{<:Any,<:QRSparseQ}, A::StridedVecOrMat) = _qlmul!(parent(adjQ), A, true)
-LinearAlgebra.rmul!(A::StridedMatrix, Q::QRSparseQ) = _qrmul!(A, Q, false)
-LinearAlgebra.rmul!(A::StridedMatrix, adjQ::AdjointQ{<:Any,<:QRSparseQ}) = _qrmul!(A, parent(adjQ), true)
-
-# A vector is a column, so it is multiplied by Q from the right only when Q is 1×1.
-function LinearAlgebra.rmul!(a::StridedVector, Q::Union{QRSparseQ,AdjointQ{<:Any,<:QRSparseQ}})
-    rmul!(reshape(a, length(a), 1), Q)
-    return a
-end
-
-function (*)(Q::QRSparseQ, b::AbstractVector)
-    TQb = promote_type(eltype(Q), eltype(b))
-    QQ = convert(AbstractQ{TQb}, Q)
-    if size(Q.factors, 1) == length(b)
-        bnew = copy_similar(b, TQb)
-    elseif _thinwidth(Q) == length(b)
-        bnew = [b; zeros(TQb, size(Q.factors, 1) - length(b))]
-    else
-        throw(DimensionMismatch("vector must have length either $(size(Q.factors, 1)) or $(_thinwidth(Q))"))
-    end
-    lmul!(QQ, bnew)
-end
-function (*)(Q::QRSparseQ, B::AbstractMatrix)
-    TQB = promote_type(eltype(Q), eltype(B))
-    QQ = convert(AbstractQ{TQB}, Q)
-    if size(Q.factors, 1) == size(B, 1)
-        Bnew = copy_similar(B, TQB)
-    elseif _thinwidth(Q) == size(B, 1)
-        Bnew = [B; zeros(TQB, size(Q.factors, 1) - size(B,1), size(B, 2))]
-    else
-        throw(DimensionMismatch("first dimension of matrix must have size either $(size(Q.factors, 1)) or $(_thinwidth(Q))"))
-    end
-    lmul!(QQ, Bnew)
-end
-function (*)(A::AbstractMatrix, adjQ::AdjointQ{<:Any,<:QRSparseQ})
-    Q = parent(adjQ)
-    TAQ = promote_type(eltype(A), eltype(adjQ))
-    adjQQ = convert(AbstractQ{TAQ}, adjQ)
-    if size(A,2) == size(Q.factors, 1)
-        AA = copy_similar(A, TAQ)
-        return rmul!(AA, adjQQ)
-    elseif size(A,2) == _thinwidth(Q)
-        return rmul!([A zeros(TAQ, size(A, 1), size(Q.factors, 1) - _thinwidth(Q))], adjQQ)
-    else
-        throw(DimensionMismatch("matrix A has dimensions $(size(A)) but Q-matrix has dimensions $(size(adjQ))"))
-    end
-end
-(*)(u::AdjointAbsVec, Q::AdjointQ{<:Any,<:QRSparseQ}) = (Q'u')'
-
-# Q is dense in general, so apply the reflectors to a dense copy of the operand rather
-# than materialize Q, as for LinearAlgebra's Q types in sparsematrix.jl.
-for Q in (:QRSparseQ, :(AdjointQ{<:Any,<:QRSparseQ}))
-    @eval begin
-        (*)(Q::$Q, B::SparseQMatOperand) = Q * Matrix(B)
-        (*)(Q::$Q, b::SparseQVecOperand) = Q * Vector(b)
-        (*)(A::SparseQMatOperand, Q::$Q) = Matrix(A) * Q
-        (*)(a::SparseQVecOperand, Q::$Q) = Vector(a) * Q
-    end
-end
+# C * op(Q), on the rows of C itself
+sparse_rmulq!(C::StridedMatrix{T}, F::QRSparse{T}, op) where {T} =
+    _reflectrows!(C, F, op === adjoint, false, size(C, 1) > _QROWS)
 
 # `getfield` rather than `F.rpivinv`: a recursive `getproperty` call is not inferred.
 @inline function Base.getproperty(F::QRSparse, d::Symbol)
-    if d === :prow
+    if d === :Q
+        return SparseQ(F)
+    elseif d === :prow
         return invperm(getfield(F, :rpivinv))
     elseif d === :pcol
         return getfield(F, :cpiv)
@@ -586,8 +512,7 @@ does the same. Solving in parallel does not need a copy: tasks can share one `F`
 function Base.copy(F::QRSparse)
     factors = copy(F.factors)
     τ = copy(F.τ)
-    QRSparse(factors, τ, copy(F.R), QRSparseQ(factors, τ, F.Q.n), copy(F.cpiv),
-             copy(F.rpivinv))
+    QRSparse(factors, τ, copy(F.R), copy(F.cpiv), copy(F.rpivinv))
 end
 Base.copy(F::AdjointFactorization{<:Any,<:QRSparse}) = AdjointFactorization(copy(parent(F)))
 Base.copy(F::LinearAlgebra.TransposeFactorization{<:Any,<:QRSparse}) =
@@ -638,7 +563,9 @@ factorization `F'` of `A'`.
 | `F.prow` | row permutation `Vector`                                    |
 | `F.pcol` | column permutation `Vector`                                 |
 
-They satisfy `F.L * F.Q == A[F.prow, F.pcol]`. `F` supports `\\`, `ldiv!` and `rank`.
+They satisfy `F.L * F.Q == A[F.prow, F.pcol]`. As for dense `lq`, `F.Q` is square, and
+`Matrix(F.Q)` is its first `min(m, n)` rows for an `m×n` matrix `A`. `F` supports `\\`,
+`ldiv!` and `rank`.
 """
 const AdjointQRSparse{Tv} = AdjointFactorization{Tv,<:QRSparse{Tv}}
 
@@ -647,7 +574,7 @@ const AdjointQRSparse{Tv} = AdjointFactorization{Tv,<:QRSparse{Tv}}
 @inline function Base.getproperty(F::AdjointQRSparse, d::Symbol)
     P = getfield(F, :parent)
     d === :L && return copy(adjoint(getfield(P, :R)))
-    d === :Q && return adjoint(getfield(P, :Q))
+    d === :Q && return SparseQ(F)
     d === :prow && return getfield(P, :cpiv)
     d === :pcol && return invperm(getfield(P, :rpivinv))
     return getfield(F, d)
@@ -762,7 +689,7 @@ function _ldiv_qr!(X::StridedVecOrMat{T}, F::QRSparse{T}, B::StridedVecOrMat{T},
     W0 = @view W[Base.OneTo(m), :]
 
     # Apply Q' to permuted B
-    lmul!(adjoint(F.Q), W0)
+    sparse_qmul!(W0, F, adjoint)
 
     # Solve R*X = Q'*P*B
     #
@@ -885,7 +812,7 @@ function _ldiv_qr!(X::StridedVecOrMat{T}, Fadj::AdjointQRSparse{T}, B::StridedVe
 
     # Multiply by Q and undo the row permutation, i.e. X[prow] = Q*W. W has
     # exactly m rows, which is what Q acts on.
-    lmul!(F.Q, W)
+    sparse_qmul!(W, F, identity)
     for j in axes(W, 2)
         for i in 1:m
             X[i, j] = W[F.rpivinv[i], j]

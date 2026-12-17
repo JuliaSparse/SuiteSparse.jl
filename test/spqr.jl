@@ -143,6 +143,8 @@ fullrank(::Type{T}, m, n) where {T} = (fixture(T, m, n) + sparse(1:min(m, n), 1:
         @test F isa SPQR.AdjointQRSparse{eltyA} && size(F) == size(W)
         @test F.L isa SparseMatrixCSC{eltyA, iltyA} && istril(F.L)
         @test F.L * F.Q ≈ Matrix(W)[F.prow, F.pcol]
+        # the thin Q is its first rows, as for dense lq
+        @test F.L * Matrix(F.Q) ≈ Matrix(W)[F.prow, F.pcol]
         @test @inferred((F -> F.pcol)(F)) isa Vector{iltyA}
         @test @inferred((F -> F.prow)(F)) isa Vector{iltyA}
         @test rank(F) == 9 && propertynames(F) == (:L, :Q, :prow, :pcol)
@@ -370,6 +372,8 @@ end
     F = qr(A)
     @test propertynames(F) == (:R, :Q, :prow, :pcol)
     @test propertynames(F, true) == (:R, :Q, :prow, :pcol, :factors, :τ, :cpiv, :rpivinv)
+    # those of the former `QRSparseQ` struct
+    @test propertynames(F.Q) == (:factors, :τ, :n)
 end
 
 @static if COMPREHENSIVE
