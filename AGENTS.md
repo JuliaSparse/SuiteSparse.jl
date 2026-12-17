@@ -11,8 +11,8 @@ user sees them as part of it:
 
 - **No breakage.** The solvers give sparse `lu`, `cholesky`, `ldlt`, `qr` and `lq`, and the
   `\`, `factorize`, `det` and `logdet` built on them. They plug into the solver interface of
-  SparseArrays (`SparseSolver`, `solver_matrixtype`, `solver_factorize`, `default_solver`,
-  and for `UmfpackLU`, a `SparseFactorization`, `solver_solve!` and `solver_refactorize!`):
+  SparseArrays (`SparseSolver`, `sparse_matrixtype`, `sparse_factorize`, `sparse_solver_default`,
+  and for `UmfpackLU`, a `SparseFactorization`, `sparse_ldiv!` and `sparse_refactorize!`):
   SparseArrays owns the methods of `lu`, `cholesky`, `ldlt` and `qr` for sparse matrices and
   hands each matrix, converted, to the default solver or to the one passed as `alg`. The
   orderings of `src/orderings.jl` give `sparselu` AMD and COLAMD through the ordering

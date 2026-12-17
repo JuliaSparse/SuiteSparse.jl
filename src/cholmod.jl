@@ -26,7 +26,7 @@ using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval
 import .._check_workspace_aliasing, .._throwsolverkeywords, .._rdiv_factorization!, .._checkconvertible, .._factorization_rdiv,
     ..SparseSolveRHS, ..SparseRDivLHS, ..SparseMatrixCSCOrView, ..SparseVectorOrView
-import SparseArrays: solver_matrixtype, solver_factorize, default_solver
+import SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default
 using SparseArrays: SparseSolver
 struct CHOLMODSolver <: SparseSolver end
 export
@@ -1933,7 +1933,7 @@ true
 LinearAlgebra.cholesky(::Union{SparseMatrixCSC{T}, SparseMatrixCSC{Complex{T}},
                                RealHermSymComplexHerm{T,<:SparseMatrixCSC}}) where {T<:Real}
 # documents the method of SparseArrays, which calls the one below
-solver_factorize(f::typeof(cholesky), alg::CHOLMODSolver, A::Hermitian; kws...) =
+sparse_factorize(f::typeof(cholesky), alg::CHOLMODSolver, A::Hermitian; kws...) =
     cholesky(Sparse(A); _cholmodkeywords(f, alg; kws...)...)
 
 function ldlt!(F::Factor{Tv}, A::Sparse{Tv};
@@ -2078,7 +2078,7 @@ faster than `ldlt`, but requires `A` to be positive definite.
 LinearAlgebra.ldlt(::Union{SparseMatrixCSC{T}, SparseMatrixCSC{Complex{T}}, Symmetric{T,<:SparseMatrixCSC{T}},
                            Hermitian{Complex{T},<:SparseMatrixCSC{Complex{T}}}, Hermitian{T,<:SparseMatrixCSC{T}}}) where {T<:Real}
 # documents the method of SparseArrays, which calls the one below
-solver_factorize(f::typeof(ldlt), alg::CHOLMODSolver, A::Hermitian; kws...) =
+sparse_factorize(f::typeof(ldlt), alg::CHOLMODSolver, A::Hermitian; kws...) =
     ldlt(Sparse(A); _cholmodkeywords(f, alg; kws...)...)
 # the keywords of `cholesky` and `ldlt` of a `Sparse`
 function _cholmodkeywords(f, alg; shift::Real = 0.0, check::Bool = true,
@@ -2090,9 +2090,9 @@ end
 # the conversions of `Sparse(A)`
 for f in (:cholesky, :ldlt)
     @eval begin
-        solver_matrixtype(::typeof($f), ::CHOLMODSolver, ::Type{<:Hermitian{Tv,SparseMatrixCSC{Tv,Ti}}}) where {Tv,Ti} =
+        sparse_matrixtype(::typeof($f), ::CHOLMODSolver, ::Type{<:Hermitian{Tv,SparseMatrixCSC{Tv,Ti}}}) where {Tv,Ti} =
             (T = _cholmodeltype(Tv); T === nothing ? nothing : Hermitian{T,SparseMatrixCSC{T,Ti<:ITypes ? Ti : Int}})
-        default_solver(::typeof($f), ::Type{<:Hermitian{Tv,SparseMatrixCSC{Tv,Ti}}}) where {Tv,Ti} =
+        sparse_solver_default(::typeof($f), ::Type{<:Hermitian{Tv,SparseMatrixCSC{Tv,Ti}}}) where {Tv,Ti} =
             _cholmodeltype(Tv) === nothing ? nothing : CHOLMODSolver()
     end
 end

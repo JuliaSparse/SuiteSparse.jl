@@ -16,7 +16,7 @@ using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
 import .._checkconvertible
 import .._check_workspace_aliasing, .._throwsolverkeywords
-import SparseArrays: nnz, solver_matrixtype, solver_factorize, default_solver, solver_solve!, solver_refactorize!
+import SparseArrays: nnz, sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_refactorize!
 using SparseArrays: SparseFactorization
 using SparseArrays: SparseSolver
 
@@ -498,7 +498,7 @@ true
 """
 LinearAlgebra.lu(::AbstractSparseMatrixCSC{Tv,Ti}) where {Tv<:UMFVTypes,Ti<:UMFITypes}
 # documents the method of SparseArrays, which calls the one below
-function solver_factorize(f::typeof(lu), alg::UMFPACKSolver, S::SparseMatrixCSC{Tv,Ti}; check::Bool = true,
+function sparse_factorize(f::typeof(lu), alg::UMFPACKSolver, S::SparseMatrixCSC{Tv,Ti}; check::Bool = true,
                           allowsingular::Bool = false, q = nothing, control = get_umfpack_control(Tv, Ti),
                           kws...) where {Tv<:UMFVTypes,Ti<:UMFITypes}
     isempty(kws) || _throwsolverkeywords(f, alg, kws, (:check, :allowsingular, :q, :control))
@@ -512,11 +512,11 @@ end
 # rationals that `float` makes a `Float64`
 const UMFConvertTypes = Union{Bool, Base.BitInteger, Rational{<:Base.BitInteger}}
 const UMFRealTypes = Union{Float64,Float32,Float16,UMFConvertTypes}
-solver_matrixtype(::typeof(lu), ::UMFPACKSolver,
+sparse_matrixtype(::typeof(lu), ::UMFPACKSolver,
     ::Type{<:SparseMatrixCSC{<:UMFRealTypes,Ti}}) where {Ti<:UMFITypes} = SparseMatrixCSC{Float64,Ti}
-solver_matrixtype(::typeof(lu), ::UMFPACKSolver,
+sparse_matrixtype(::typeof(lu), ::UMFPACKSolver,
     ::Type{<:SparseMatrixCSC{<:Complex{<:UMFRealTypes},Ti}}) where {Ti<:UMFITypes} = SparseMatrixCSC{ComplexF64,Ti}
-default_solver(::typeof(lu),
+sparse_solver_default(::typeof(lu),
     ::Type{<:SparseMatrixCSC{<:Union{UMFRealTypes,Complex{<:UMFRealTypes}},<:UMFITypes}}) = UMFPACKSolver()
 
 """
@@ -570,7 +570,7 @@ julia> F \\ ones(2)
 """
 LinearAlgebra.lu!(::UmfpackLU, ::AbstractSparseMatrixCSC)
 # documents the method of SparseArrays, which calls the one below
-function solver_refactorize!(::typeof(lu), F::UmfpackLU{Tv, Ti}, S::AbstractSparseMatrixCSC;
+function sparse_refactorize!(::typeof(lu), F::UmfpackLU{Tv, Ti}, S::AbstractSparseMatrixCSC;
   check::Bool=true, allowsingular::Bool=false, reuse_symbolic::Bool=true, q=nothing, kws...) where {Tv, Ti}
     isempty(kws) || _throwsolverkeywords(lu!, UMFPACKSolver(), kws, (:check, :allowsingular, :reuse_symbolic, :q))
     zerobased = getcolptr(S)[1] == 0
@@ -1164,7 +1164,7 @@ end
 _umfpack_sys(::typeof(identity)) = UMFPACK_A
 _umfpack_sys(::typeof(adjoint)) = UMFPACK_At
 _umfpack_sys(::typeof(transpose)) = UMFPACK_Aat
-function solver_solve!(X::StridedVecOrMat{T}, lu::UmfpackLU{T}, B::StridedVecOrMat{T}, op;
+function sparse_ldiv!(X::StridedVecOrMat{T}, lu::UmfpackLU{T}, B::StridedVecOrMat{T}, op;
                        workspace::Union{Nothing,UmfpackWS} = nothing) where {T}
     LinearAlgebra.checkaliasing(X, lu)
     _check_workspace_aliasing(workspace, X, B, lu)
