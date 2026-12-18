@@ -30,6 +30,11 @@ function _checkordering(ordering)
     ordering isa Integer && ordering ∈ ORDERINGS && return ordering
     throw(ArgumentError(lazy"`SPQRSolver` takes as the `ordering` of `qr` one of the constants `SPQR.ORDERING_DEFAULT`, `ORDERING_FIXED`, `ORDERING_NATURAL`, `ORDERING_COLAMD`, `ORDERING_CHOLMOD`, `ORDERING_AMD`, `ORDERING_METIS`, `ORDERING_BEST` and `ORDERING_BESTAMD`, not $(repr(ordering))"))
 end
+# and the tolerance as a real number, which it converts to `Float64`
+function _checktol(tol)
+    tol isa Real && return tol
+    throw(ArgumentError(lazy"`SPQRSolver` takes as the `tol` of `qr` a real number, the norm at or below which a column is treated as zero, not $(repr(tol))"))
+end
 
 # Let [m n] = size of the matrix after pruning singletons.  The default
 # ordering strategy is to use COLAMD if m <= 2*n.  Otherwise, AMD(A'A) is
@@ -295,7 +300,8 @@ solve least squares or underdetermined problems with [`\\`](@ref). The function 
   `ORDERING_CHOLMOD`, `ORDERING_BEST` (the best of COLAMD, AMD and METIS) and
   `ORDERING_BESTAMD` (the best of COLAMD and AMD). With `ORDERING_FIXED`, `F.pcol` is the
   identity unless `A` is rank deficient, in which case the columns that SPQR finds
-  dependent are moved to the end. Any other `ordering` throws an `ArgumentError`.
+  dependent are moved to the end. Any other `ordering`, and a `tol` that is not a real
+  number, throw an `ArgumentError`.
 
 !!! note
     Solves with the returned `QRSparse` object only read it, so several tasks can solve
@@ -353,6 +359,7 @@ LinearAlgebra.qr(::SparseMatrixCSC{Tv,Ti}) where {Ti<:CHOLMOD.ITypes,Tv<:Union{F
 # documents the method of SparseArrays, which calls the one below
 function _spqr(A::SparseMatrixCSC{Tv, Ti}; tol=_default_tol(A), ordering=ORDERING_DEFAULT) where {Ti<:CHOLMOD.ITypes, Tv<:Union{Float64, ComplexF64}}
     _checkordering(ordering)
+    _checktol(tol)
     # Initialize all output pointers to NULL so that the frees below never
     # see garbage if SPQR returns without writing one of them.
     R     = Ref{Ptr{CHOLMOD.cholmod_sparse}}(C_NULL)

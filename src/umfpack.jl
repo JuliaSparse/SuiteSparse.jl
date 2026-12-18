@@ -438,7 +438,7 @@ as `"SuiteSparse.UMFPACK.UMFPACKSolver"`. Its keywords are those of
 struct UMFPACKSolver <: SparseSolver end
 
 """
-    lu(A::AbstractSparseMatrixCSC; check = true, allowsingular = false, q = nothing, control = get_umfpack_control()) -> F::UmfpackLU
+    lu(A::AbstractSparseMatrixCSC; check = true, allowsingular = false, q = nothing, control = UMFPACK.get_umfpack_control(Tv, Ti)) -> F::UmfpackLU
 
 Compute the LU factorization of a sparse matrix `A`.
 
