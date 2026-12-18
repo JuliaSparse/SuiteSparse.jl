@@ -5,7 +5,7 @@ using Test
 
 using SuiteSparse.SPQR
 using SuiteSparse.CHOLMOD
-using LinearAlgebra: I, istril, istriu, lq, norm, qr, rank, rmul!, lmul!, ldiv!, mul!, factorize, Adjoint, Transpose, ColumnNorm, RowMaximum, NoPivot, QR
+using LinearAlgebra: I, det, istril, istriu, lq, norm, qr, rank, rmul!, lmul!, ldiv!, mul!, factorize, Adjoint, Transpose, ColumnNorm, RowMaximum, NoPivot, QR
 using SparseArrays: SparseArrays, sparse, spzeros, SparseMatrixCSC, nnz, nonzeros
 using SuiteSparse
 isdefined(Main, :SparseTestHelpers) || Base.include(Main, joinpath(@__DIR__, "testhelpers.jl"))
@@ -212,6 +212,17 @@ end
     @test F.Q * F.R ≈ A[F.prow, F.pcol]
     @test F.Q * F.R[:, 1] ≈ A[F.prow, F.pcol][:, 1]
     @test Matrix(F.R)' * F.Q' ≈ A[F.prow, F.pcol]'
+end
+
+@testset "det of Q" begin
+    # tall, wide and square, real and complex, and the Q of lq: the determinant of the
+    # explicit Q, from the reflectors that SPQR stores
+    for T in (Float64, ComplexF64), (p, q) in ((8, 5), (5, 8), (6, 6))
+        A = fixture(T, p, q) + sparse(1:min(p, q), 1:min(p, q), T(3), p, q)
+        for Q in (qr(A).Q, qr(A).Q', lq(A).Q)
+            @test det(Q) ≈ det(Q * Matrix{T}(I, size(Q)))
+        end
+    end
 end
 
 @testset "products of Q with many columns, with dense reflectors" begin
