@@ -694,6 +694,14 @@ end
         @test_throws DimensionMismatch lu(SparseMatrixCSC{Float64,Ti}(A); q=[1, 2])
     end
 
+    @static if COMPREHENSIVE
+    @testset "a control of another length is refused" begin
+        A = sparse([4.0 1 0; 1 4 1; 0 1 4])
+        # UMFPACK reads `UMFPACK_CONTROL` values from the vector, whatever its length
+        @test_throws ArgumentError lu(A; control=[1.0])
+    end
+    end
+
     @testset "lu! uses a given q even when it could reuse the symbolic factorization, $Ti" for
             Ti in KERNEL_ITYPES
         A = SparseMatrixCSC{Float64,Ti}(sparse([4.0 1 0; 1 4 1; 0 1 4]))

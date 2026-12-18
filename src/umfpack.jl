@@ -4,7 +4,7 @@ module UMFPACK
 
 export UmfpackLU
 
-public rcond
+public rcond, UMFPACKSolver, UmfpackWS
 
 import Base: (\), getproperty, show, size
 using LinearAlgebra
@@ -226,8 +226,8 @@ _isnotnull(x::Union{Symbolic, Numeric}) = x.p != C_NULL
 Scratch space for `ldiv!(x, F, b; workspace)`, which makes repeated solves allocation-free.
 `SparseArrays.sparse_workspace(F)` returns one, as for any sparse factorization.
 Without it, `ldiv!` allocates its scratch space on each call. A workspace grows as needed,
-so it can be reused with any factorization, but not by two calls at once. It must not share
-memory with `x`, `b` or `F`.
+so it can be reused with any `UmfpackLU` of the same index type, but not by two calls at
+once. It must not share memory with `x`, `b` or `F`.
 
 A solve leaves UMFPACK's statistics of it, such as the number of refinement steps taken, in
 `workspace.info`, which `UMFPACK.show_umf_info(F, workspace)` prints. They are those of the
@@ -275,7 +275,7 @@ Base.similar(w::UmfpackWS) = UmfpackWS(similar(w.Wi), similar(w.W))
 
 ## Should this type be immutable?
 """
-    UMFPACK.UmfpackLU{Tv,Ti} <: Factorization{Tv}
+    UMFPACK.UmfpackLU{Tv,Ti} <: SparseArrays.SparseFactorization{Tv,Ti}
 
 The LU factorization of a sparse matrix computed by UMFPACK, returned by
 [`lu`](@ref UMFPACK.lu). `Tv` is `Float64` or `ComplexF64`, and `Ti` is
@@ -348,9 +348,16 @@ function UmfpackLU(S::AbstractSparseMatrixCSC{Tv, Ti};
                     zerobased ? copy(getcolptr(S)) : decrement(getcolptr(S)),
                     zerobased ? copy(getrowval(S)) : decrement(getrowval(S)),
                     copy(getnzval(S)), 0,
-                    copy(control), Vector{Float64}(undef, UMFPACK_INFO),
+                    Vector{Float64}(_checkcontrol(control)), Vector{Float64}(undef, UMFPACK_INFO),
                     ReentrantLock()
     )
+end
+# UMFPACK reads `UMFPACK_CONTROL` settings from the vector it is passed, whatever its length,
+# so a `control` of another length is refused here, before any C call. Its values are
+# converted to `Float64`, as they always were.
+function _checkcontrol(control)
+    control isa AbstractVector{<:Real} && length(control) == UMFPACK_CONTROL && return control
+    throw(ArgumentError(lazy"`UMFPACKSolver` takes as the `control` of `lu` a vector of `UMFPACK_CONTROL` = $UMFPACK_CONTROL real values, as `UMFPACK.get_umfpack_control(Tv, Ti)` returns; got $(summary(control))"))
 end
 
 workspace_W_size(S::Union{UmfpackLU{<:AbstractFloat}, AbstractSparseMatrixCSC{<:AbstractFloat}}, refinement::Bool) = refinement ? 5 * size(S, 2) : size(S, 2)
@@ -414,9 +421,19 @@ show_umf_info(F::UmfpackLU, workspace::UmfpackWS, level::Real=2.0) =
 
 
 """
-    UMFPACKSolver()
+    UMFPACK.UMFPACKSolver()
 
-The default solver for `lu` of a sparse matrix.
+The solver that computes `lu` of a sparse matrix with UMFPACK, and returns an
+[`UMFPACK.UmfpackLU`](@ref SuiteSparse.UMFPACK.UmfpackLU). It takes a matrix of `Float64`,
+`Float32`, `Float16`, machine integers or rationals of them, real or complex, which it
+factorizes in `Float64` or `ComplexF64`, with the index types of `UmfpackLU`. It is the
+default solver of `lu` for these matrices; pass it as
+`lu(A; alg = SuiteSparse.UMFPACK.UMFPACKSolver())`, or name it in a project's preference
+as `"SuiteSparse.UMFPACK.UMFPACKSolver"`. Its keywords are those of
+[`lu`](@ref UMFPACK.lu) and [`lu!`](@ref UMFPACK.lu!).
+
+!!! warning "Experimental"
+    The interface for solvers is new in Julia 1.15 and may still change.
 """
 struct UMFPACKSolver <: SparseSolver end
 
@@ -438,14 +455,16 @@ it is a success: `check = true` does not throw for it, and `issuccess(F; allowsi
 is `true`. `F.U` then has zeros on its diagonal, `det(F)` is zero, and `F \\ b` throws a
 `SingularException`.
 
-The column permutation `q` can either be a permutation vector or `nothing`. If no permutation vector
-is provided or `q` is `nothing`, UMFPACK's default is used. If the permutation is not zero-based, a
-zero-based copy is made.
+`q` is the initial ordering of the columns: a permutation vector, one-based or zero-based,
+or `nothing` for UMFPACK's own. UMFPACK may refine the order it is given, so `F.q` can
+differ from `q`.
 
 Any other keyword throws an `ArgumentError`.
 
-The `control` vector defaults to the Julia SparseArrays package's default configuration for UMFPACK (NB: this is modified from the UMFPACK defaults to
-disable iterative refinement), but can be changed by passing a vector of length `UMFPACK_CONTROL`, see the UMFPACK manual for possible configurations.
+The `control` vector defaults to this package's configuration of UMFPACK, which differs from
+UMFPACK's defaults in that iterative refinement is off. It can be changed by passing a vector
+of `UMFPACK_CONTROL` (20) values, see the UMFPACK manual for possible
+configurations; a `control` of another length throws an `ArgumentError`.
 For example to reenable iterative refinement:
 
 ```julia
@@ -455,7 +474,7 @@ F = lu(A; control)
 x = F \\ b   # solves with iterative refinement
 ```
 
-The individual components of the factorization `F` can be accessed by indexing:
+The individual components of the factorization `F` are its properties, such as `F.L`:
 
 | Component | Description                         |
 |:----------|:------------------------------------|
@@ -500,8 +519,8 @@ true
     `lu(A::AbstractSparseMatrixCSC)` uses the UMFPACK[^ACM832] library that is part of
     [SuiteSparse](https://github.com/DrTimothyAldenDavis/SuiteSparse).
     As this library only supports sparse matrices with [`Float64`](@ref) or
-    `ComplexF64` elements, `lu` converts a matrix of `Float16`, `Float32`, integers or
-    rationals into a copy that is of type `SparseMatrixCSC{Float64}` or
+    `ComplexF64` elements, `lu` converts a matrix of `Float16`, `Float32`, machine integers
+    or rationals of them into a copy that is of type `SparseMatrixCSC{Float64}` or
     `SparseMatrixCSC{ComplexF64}` as appropriate. Any other matrix, such as one of
     `BigFloat`, dual numbers or fixed-point numbers, or one with an index type other than
     `Int32` or `Int64`, is factorized in Julia by `SparseArrays.GenericSparseLU`. `lu` then
@@ -548,10 +567,8 @@ When `check = false`, responsibility for checking the decomposition's
 validity (via [`issuccess`](@ref)) lies with the user. With `allowsingular = true`, a singular
 matrix is a success, as for [`lu`](@ref).
 
-The column permutation `q` can either be a permutation vector or `nothing`. If no permutation vector
-is provided or `q` is `nothing`, UMFPACK's default is used. If the permutation is not zero based, a
-zero based copy is made. A given `q` computes the symbolic factorization anew, whatever
-`reuse_symbolic` is.
+`q` is the initial ordering of the columns, as for [`lu`](@ref). A given `q` computes the
+symbolic factorization anew, whatever `reuse_symbolic` is.
 
 Any other keyword throws an `ArgumentError`.
 
@@ -560,8 +577,8 @@ See also [`lu`](@ref)
 !!! note
     `lu!(F::UmfpackLU, A::AbstractSparseMatrixCSC)` uses the UMFPACK library that is part of
     SuiteSparse. As this library only supports sparse matrices with [`Float64`](@ref) or
-    `ComplexF64` elements, `lu!` will automatically convert the types to those set by the LU
-    factorization or `SparseMatrixCSC{ComplexF64}` as appropriate.
+    `ComplexF64` elements, `lu!` converts `A` to the element type of `F`. A complex `A`
+    cannot refactorize a real `F`, and throws an `ArgumentError`.
 
 !!! compat "Julia 1.5"
     `lu!` for `UmfpackLU` requires at least Julia 1.5.

@@ -10,9 +10,10 @@ the GPL, for the sparse matrices of SparseArrays. They give the sparse `lu`, `ch
 `ldlt`, `qr` and `lq`, and the `\` and `factorize` built on them. SparseArrays loads this
 package, so these need only `using SparseArrays`; load SuiteSparse.jl to use its modules by
 name. Julia built with `USE_GPL_LIBS=0` leaves the solvers out, and with them everything on
-this page.
+this page except the [orderings](@ref man-sparse-solver-orderings) and
+`LibSuiteSparse.init_suitesparse`.
 
-## [Solving linear systems](@id man-sparse-solving)
+## [Sparse factorizations](@id man-suitesparse-factorizations)
 
 Sparse factorizations call SuiteSparse:
 
@@ -23,34 +24,31 @@ Sparse factorizations call SuiteSparse:
 | [`qr`](@ref SuiteSparse.SPQR.qr) | [`SPQR.QRSparse`](@ref SuiteSparse.SPQR.QRSparse) | SPQR |
 | `lq` | `SPQR.AdjointQRSparse`, the adjoint of `qr(A')` | SPQR |
 
+Each library is a solver of SparseArrays' interface for solvers, and the default one of its
+factorizations: [`CHOLMOD.CHOLMODSolver`](@ref SuiteSparse.CHOLMOD.CHOLMODSolver),
+[`UMFPACK.UMFPACKSolver`](@ref SuiteSparse.UMFPACK.UMFPACKSolver) and
+[`SPQR.SPQRSolver`](@ref SuiteSparse.SPQR.SPQRSolver), whose docstrings say which matrices
+each takes.
+
 UMFPACK works in `Float64` and `ComplexF64` with `Int32` or `Int64` indices, and `lu`
-converts `Float16`, `Float32`, integer and rational matrices, real or complex, to these.
+converts matrices of `Float16`, `Float32`, machine integers and rationals of them, real or
+complex, to these.
 Any other matrix, such as one of `BigFloat`, dual numbers or fixed-point numbers, or one
 with another index type, is factorized in Julia, in its own arithmetic, by
 [`SparseArrays.sparselu`](@ref), which orders the matrix to reduce fill. `lu` returns its
 `SparseArrays.SparseLU`, and `\` and `factorize` use it too. Builds without the GPL-licensed
 libraries do this for every sparse matrix.
 
-For a sparse `A` and a dense `b`, `A \ b` picks a method from the structure of `A` and
-returns a dense result. `factorize(A)` makes the same choice and returns the
-factorization. With a sparse `b` the result is sparse, as described under *Sparse
-right-hand sides* in the SparseArrays manual.
+`A \ b` and `factorize(A)` of a sparse `A` choose among these factorizations by the
+structure and the element type of `A`:
+[Solving linear systems](@ref man-sparse-linear-systems) in the SparseArrays manual describes the
+choice. Two of its results are specific to these solvers:
 
-* Diagonal or triangular: substitution, no factorization.
-* Hermitian (symmetric, if real): [`cholesky`](@ref SuiteSparse.CHOLMOD.cholesky). If
-  the matrix is not positive definite, `\` uses [`lu`](@ref SuiteSparse.UMFPACK.lu) and
-  `factorize` returns the [`ldlt`](@ref SuiteSparse.CHOLMOD.ldlt) factorization. The LDLt
-  factorization does not pivot, so it can lose accuracy on a matrix with small diagonal
+* The LDLt factorization that `factorize` returns for a Hermitian matrix that is not
+  positive definite does not pivot, so it can lose accuracy on a matrix with small diagonal
   entries even when that matrix is well conditioned; `lu(A)` and `A \ b` pivot.
-* Other square: [`lu`](@ref SuiteSparse.UMFPACK.lu), or for a matrix that UMFPACK does not
-  take, Hermitian or not, [`SparseArrays.sparselu`](@ref).
-* Tall: [`qr`](@ref SuiteSparse.SPQR.qr), giving the least squares solution.
-* Wide: `lq`, giving the minimum-norm solution, or the
-  minimum-norm least-squares solution if `A` is rank deficient, as dense `\` does.
-  `qr(A) \ b` instead returns a basic solution, with the free variables zero.
-
-The structure is read from the stored values, so a symmetric matrix does not need a
-`Symmetric` wrapper. `A' \ b` and `transpose(A) \ b` make the same choices.
+* `qr(A) \ b` of a wide `A` returns a basic solution, with the free variables zero, where
+  `A \ b` returns the minimum-norm solution, through `lq`.
 
 ```jldoctest
 julia> factorize(sparse([4.0 1 0; 1 4 1; 0 1 4])) isa SuiteSparse.CHOLMOD.Factor
@@ -80,7 +78,11 @@ but not by two calls at once; `similar(ws)` makes another one.
 
 For a new matrix with the same sparsity pattern, `lu!(F, A2)`,
 [`cholesky!`](@ref SuiteSparse.CHOLMOD.cholesky!)`(F, A2)` and `ldlt!(F, A2)` redo only
-the numerical factorization, reusing the symbolic analysis in `F`.
+the numerical factorization, reusing the symbolic analysis in `F`. For the matrix
+`A + C*C'` or `A - C*C'`, `lowrankupdate(F, C)` and `lowrankdowndate(F, C)` update a
+`cholesky` or `ldlt` factorization `F` of a real `A` without factorizing anew, and
+`lowrankupdate!` and `lowrankdowndate!` do so in place: see
+[`SparseArrays.sparse_lowrankupdate!`](@ref SparseArrays.sparse_lowrankupdate!(::SuiteSparse.CHOLMOD.Factor{Tv,Ti}, ::SparseArrays.SparseMatrixCSC{Tv,Ti}) where {Tv<:SuiteSparse.CHOLMOD.VTypes,Ti}).
 
 The symbolic analysis is valid only for the pattern it was computed from, and an in-place
 update of a `SparseMatrixCSC` can change that pattern: `A .= M .- c .* B` drops an entry
@@ -134,9 +136,9 @@ true
 
 ### Failures
 
-`cholesky` and `ldlt` take a `Symmetric` or `Hermitian` view, which reads one triangle,
-or a matrix that is itself symmetric or Hermitian. Any other matrix throws an
-`ArgumentError`.
+`cholesky` and `ldlt` take a `Hermitian` or a real `Symmetric` view, which reads one
+triangle, or a matrix that is itself Hermitian: symmetric, if it is real. Any other matrix
+throws an `ArgumentError`, a complex symmetric one that is not Hermitian among them.
 
 A failed factorization throws a `PosDefException` (`cholesky`), a `ZeroPivotException`
 (`ldlt`) or a `SingularException` (`lu`). With `check = false` it returns anyway, and
@@ -187,7 +189,7 @@ function has the detail.
 - `cholesky` and `ldlt` take `perm`, a permutation to use instead of CHOLMOD's
   fill-reducing ordering, and `shift`, to factorize `A + shift*I` without forming it.
 - `lu` takes `q`, an initial column ordering, and `control`, UMFPACK's vector of settings.
-  Unlike UMFPACK itself, SparseArrays turns iterative refinement off by default.
+  Unlike UMFPACK itself, this package turns iterative refinement off by default.
 - `qr` takes `ordering`, the fill-reducing column ordering, and `tol`: columns whose norm
   drops to `tol` or below are treated as zero, which is how rank deficiency is detected.
   `rank(F)` is the numerical rank for that `tol`.
@@ -214,7 +216,7 @@ DocTestSetup = nothing
 SuiteSparse
 ```
 
-### Orderings
+### [Orderings](@id man-sparse-solver-orderings)
 
 ```@docs
 SuiteSparse.AMDOrdering
@@ -224,6 +226,7 @@ SuiteSparse.COLAMDOrdering
 ### CHOLMOD
 
 ```@docs
+SuiteSparse.CHOLMOD.CHOLMODSolver
 SuiteSparse.CHOLMOD.Factor
 SuiteSparse.CHOLMOD.Sparse
 SuiteSparse.CHOLMOD.Dense
@@ -240,6 +243,7 @@ SuiteSparse.CHOLMOD.CholmodWS
 ### UMFPACK
 
 ```@docs
+SuiteSparse.UMFPACK.UMFPACKSolver
 SuiteSparse.UMFPACK.UmfpackLU
 SuiteSparse.UMFPACK.lu(::SparseArrays.AbstractSparseMatrixCSC{Tv,Ti}) where {Tv<:SuiteSparse.UMFPACK.UMFVTypes, Ti<:SuiteSparse.UMFPACK.UMFITypes}
 SuiteSparse.UMFPACK.lu!(::SuiteSparse.UMFPACK.UmfpackLU, ::SparseArrays.AbstractSparseMatrixCSC)
@@ -251,6 +255,7 @@ Base.copy(::SuiteSparse.UMFPACK.UmfpackLU)
 ### SPQR
 
 ```@docs
+SuiteSparse.SPQR.SPQRSolver
 SuiteSparse.SPQR.QRSparse
 SuiteSparse.SPQR.qr(::SparseArrays.SparseMatrixCSC{Tv,Ti}) where {Ti<:SuiteSparse.CHOLMOD.ITypes, Tv<:Union{Float64,ComplexF64}}
 SuiteSparse.SPQR.SpqrWS
