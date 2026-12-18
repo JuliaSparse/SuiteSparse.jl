@@ -2,6 +2,8 @@
 
 module SPQR
 
+public SPQRSolver, SpqrWS, QRSparse
+
 import Base: \, /
 using Base: require_one_based_indexing
 using LinearAlgebra
@@ -22,6 +24,17 @@ const ORDERING_BESTAMD = Int32(9) # try COLAMD and AMD; pick best#
 const ORDERINGS = [ORDERING_FIXED, ORDERING_NATURAL, ORDERING_COLAMD, ORDERING_CHOLMOD,
                    ORDERING_AMD, ORDERING_METIS, ORDERING_DEFAULT, ORDERING_BEST,
                    ORDERING_BESTAMD]
+# SPQR takes the ordering as one of these integers. Any other value of the keyword `ordering`
+# of `qr` is refused, before any C call.
+function _checkordering(ordering)
+    ordering isa Integer && ordering ∈ ORDERINGS && return ordering
+    throw(ArgumentError(lazy"`SPQRSolver` takes as the `ordering` of `qr` one of the constants `SPQR.ORDERING_DEFAULT`, `ORDERING_FIXED`, `ORDERING_NATURAL`, `ORDERING_COLAMD`, `ORDERING_CHOLMOD`, `ORDERING_AMD`, `ORDERING_METIS`, `ORDERING_BEST` and `ORDERING_BESTAMD`, not $(repr(ordering))"))
+end
+# and the tolerance as a real number, which it converts to `Float64`
+function _checktol(tol)
+    tol isa Real && return tol
+    throw(ArgumentError(lazy"`SPQRSolver` takes as the `tol` of `qr` a real number, the norm at or below which a column is treated as zero, not $(repr(tol))"))
+end
 
 # Let [m n] = size of the matrix after pruning singletons.  The default
 # ordering strategy is to use COLAMD if m <= 2*n.  Otherwise, AMD(A'A) is
@@ -36,6 +49,21 @@ import ..SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_defaul
 using ..SparseArrays: SparseSolver, SparseFactorization, SparseQ
 import ..SparseArrays: sparse_ldiv!, sparse_rank, sparse_workspace, sparse_qmul!, sparse_rmulq!,
     sparse_qdet
+"""
+    SPQR.SPQRSolver()
+
+The solver that computes `qr` of a sparse matrix with SPQR, and returns an
+[`SPQR.QRSparse`](@ref SuiteSparse.SPQR.QRSparse); `lq` takes it too, through `qr`. It
+takes a matrix of `Float64`, `Float32`, `Float16`, machine integers or rationals of them,
+real or complex, with the index types of `QRSparse`, and factorizes it in `Float64` or
+`ComplexF64`. It is the default solver of `qr` for these matrices; pass it as
+`qr(A; alg = SuiteSparse.SPQR.SPQRSolver())`, or name it in a project's preference as
+`"SuiteSparse.SPQR.SPQRSolver"`. Its keywords are those of
+[`qr`](@ref SPQR.qr).
+
+!!! warning "Experimental"
+    The interface for solvers is new in Julia 1.15 and may still change.
+"""
 struct SPQRSolver <: SparseSolver end
 using ..CHOLMOD
 using ..CHOLMOD: change_stype!, free!
@@ -80,8 +108,7 @@ function _qr!(ordering::Integer, tol::Real, econ::Integer, getCTX::Integer,
         HPinv::Union{Ref{Ptr{Ti}}, Ptr{Cvoid}} = C_NULL,
         HTau::Union{Ref{Ptr{CHOLMOD.cholmod_dense}}    , Ptr{Cvoid}} = C_NULL) where {Ti<:CHOLMOD.ITypes, Tv<:Union{Float64, ComplexF64}}
 
-    ordering ∈ ORDERINGS || throw(ArgumentError(
-        "unknown SPQR ordering $ordering; use one of the SPQR.ORDERING_* constants"))
+    _checkordering(ordering)
 
     spqr_call = Ti === Int32 ? SuiteSparseQR_i_C : SuiteSparseQR_C
     AA   = unsafe_load(pointer(A))
@@ -129,7 +156,7 @@ end
 # A[invperm(rpivinv), cpiv] = (I - factors[:,1]*τ[1]*factors[:,1]')*...*(I - factors[:,k]*τ[k]*factors[:,k]')*R
 # with k = size(factors, 2).
 """
-    SPQR.QRSparse{Tv,Ti} <: Factorization{Tv}
+    SPQR.QRSparse{Tv,Ti} <: SparseArrays.SparseFactorization{Tv,Ti}
 
 The QR factorization of a sparse matrix computed by SPQR, returned by
 [`qr`](@ref SPQR.qr). SPQR's output is copied into Julia arrays, so `F` holds
@@ -273,7 +300,8 @@ solve least squares or underdetermined problems with [`\\`](@ref). The function 
   `ORDERING_CHOLMOD`, `ORDERING_BEST` (the best of COLAMD, AMD and METIS) and
   `ORDERING_BESTAMD` (the best of COLAMD and AMD). With `ORDERING_FIXED`, `F.pcol` is the
   identity unless `A` is rank deficient, in which case the columns that SPQR finds
-  dependent are moved to the end.
+  dependent are moved to the end. Any other `ordering`, and a `tol` that is not a real
+  number, throw an `ArgumentError`.
 
 !!! note
     Solves with the returned `QRSparse` object only read it, so several tasks can solve
@@ -281,13 +309,16 @@ solve least squares or underdetermined problems with [`\\`](@ref). The function 
 
 !!! note
     `qr(A::SparseMatrixCSC)` uses the SPQR library that is part of [SuiteSparse](https://github.com/DrTimothyAldenDavis/SuiteSparse),
-    which only works in double precision. For any other element type, `qr` factorizes a
-    [`Float64`](@ref) or `ComplexF64` copy of `A`. For `Float16`, `Float32`, `ComplexF16`
-    and `ComplexF32` the factors are then converted back, so the returned `QRSparse` has
-    the element type of `A` but was computed in double precision and needs temporary
-    storage for the double-precision copies of `A` and of the factors. Integer and other
-    non-floating-point element types return a `Float64` factorization, and floating-point
-    types wider than `Float64` throw an `ArgumentError`.
+    which only works in double precision. For a narrower float, a machine integer or a
+    rational of one, real or complex, `qr` factorizes a [`Float64`](@ref) or `ComplexF64`
+    copy of `A`. For `Float16`, `Float32`, `ComplexF16` and `ComplexF32` the factors are
+    then converted back, so the returned `QRSparse` has the element type of `A` but was
+    computed in double precision and needs temporary storage for the double-precision
+    copies of `A` and of the factors; integers and rationals return a `Float64` or
+    `ComplexF64` factorization. SPQR takes no other matrix, such as one of `BigFloat` or
+    one with an index type other than `Int32` or `Int64`: `SparseArrays.DenseSolver`
+    factorizes a dense copy of it, without these keywords, and `qr` returns a
+    factorization of LinearAlgebra.
 
 # Examples
 ```jldoctest
@@ -327,6 +358,8 @@ Column permutation:
 LinearAlgebra.qr(::SparseMatrixCSC{Tv,Ti}) where {Ti<:CHOLMOD.ITypes,Tv<:Union{Float64,ComplexF64}}
 # documents the method of SparseArrays, which calls the one below
 function _spqr(A::SparseMatrixCSC{Tv, Ti}; tol=_default_tol(A), ordering=ORDERING_DEFAULT) where {Ti<:CHOLMOD.ITypes, Tv<:Union{Float64, ComplexF64}}
+    _checkordering(ordering)
+    _checktol(tol)
     # Initialize all output pointers to NULL so that the frees below never
     # see garbage if SPQR returns without writing one of them.
     R     = Ref{Ptr{CHOLMOD.cholmod_sparse}}(C_NULL)
@@ -609,7 +642,7 @@ LinearAlgebra.Factorization{T}(F::QRSparse{T}) where {T} = F
 Scratch space for `ldiv!(x, F, b; workspace)`, which makes repeated solves allocation-free.
 `SparseArrays.sparse_workspace(F)` returns one, as for any sparse factorization.
 Without it, `ldiv!` allocates its scratch space on each call. A workspace grows as needed,
-so it can be reused with any factorization of the same element type, but not by two calls
+so it can be reused with any `QRSparse` of the same element type, but not by two calls
 at once. It must not share memory with `x`, `b` or `F`.
 """
 struct SpqrWS{Tv}

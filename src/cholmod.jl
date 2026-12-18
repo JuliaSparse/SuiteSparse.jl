@@ -29,13 +29,30 @@ import SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default,
     sparse_refactorize!, sparse_logabsdet, sparse_det, sparse_rcond, sparse_workspace,
     sparse_lowrankupdate!, sparse_lowrankdowndate!
 using SparseArrays: SparseSolver, SparseFactorization
+"""
+    CHOLMOD.CHOLMODSolver()
+
+The solver that computes `cholesky` and `ldlt` of a sparse Hermitian matrix with CHOLMOD,
+and returns a [`CHOLMOD.Factor`](@ref SuiteSparse.CHOLMOD.Factor). It takes a matrix of
+`Float64` or `Float32`, of `Float16`, which it factorizes in `Float32`, or of machine
+integers or rationals of them, which it factorizes in `Float64`, real or complex. A matrix
+with an index type that `Factor` does not have is factorized with `Int` indices. It is the
+default solver of `cholesky` and `ldlt` for these matrices; pass it as
+`cholesky(A; alg = SuiteSparse.CHOLMOD.CHOLMODSolver())`, or name it in a project's
+preference as `"SuiteSparse.CHOLMOD.CHOLMODSolver"`. Its keywords are those of
+[`cholesky`](@ref CHOLMOD.cholesky), [`ldlt`](@ref CHOLMOD.ldlt)
+and [`cholesky!`](@ref CHOLMOD.cholesky!).
+
+!!! warning "Experimental"
+    The interface for solvers is new in Julia 1.15 and may still change.
+"""
 struct CHOLMODSolver <: SparseSolver end
 export
     Dense,
     Factor,
     Sparse
 
-public rcond
+public rcond, CHOLMODSolver, CholmodWS
 
 import SparseArrays: AbstractSparseMatrix, SparseMatrixCSC, indtype, sparse, nnz,
     sparsevec
@@ -1775,9 +1792,7 @@ end
     cholesky!(F::CHOLMOD.Factor, A::SparseMatrixCSC; shift = 0.0, check = true) -> CHOLMOD.Factor
 
 Compute the Cholesky (``LL'``) factorization of `A`, reusing the symbolic
-factorization `F`. `A` must be a [`SparseMatrixCSC`](@ref) or a [`Symmetric`](@ref)/
-[`Hermitian`](@ref) view of a `SparseMatrixCSC`. Note that if `A` doesn't
-have the type tag, it must itself be symmetric or Hermitian.
+factorization `F`. `A` is as for [`cholesky`](@ref).
 
 `A` must have the sparsity pattern of the matrix that `F` was computed from, since only
 the numerical factorization is redone.
@@ -1828,9 +1843,10 @@ end
     cholesky(A::SparseMatrixCSC; shift = 0.0, check = true, perm = nothing) -> CHOLMOD.Factor
 
 Compute the Cholesky factorization of a sparse positive definite matrix `A`.
-`A` must be a [`SparseMatrixCSC`](@ref) or a [`Symmetric`](@ref)/[`Hermitian`](@ref)
-view of a `SparseMatrixCSC`. Note that if `A` doesn't
-have the type tag, it must itself be symmetric or Hermitian.
+`A` is a [`SparseMatrixCSC`](@ref) that is Hermitian, which for a real matrix means
+symmetric, or a [`Symmetric`](@ref) or [`Hermitian`](@ref) view of a `SparseMatrixCSC`,
+which reads one triangle. A complex `Symmetric` view must stand for a Hermitian matrix.
+Any other `A` throws an `ArgumentError`.
 If `perm` is not given, a fill-reducing permutation is used.
 `F = cholesky(A)` is most frequently used to solve systems of equations with `F\\b`,
 but also the methods [`diag`](@ref), [`det`](@ref), and
@@ -1962,9 +1978,7 @@ end
     ldlt!(F::CHOLMOD.Factor, A::SparseMatrixCSC; shift = 0.0, check = true) -> CHOLMOD.Factor
 
 Compute the ``LDL'`` factorization of `A`, reusing the symbolic factorization `F`.
-`A` must be a [`SparseMatrixCSC`](@ref) or a [`Symmetric`](@ref)/[`Hermitian`](@ref)
-view of a `SparseMatrixCSC`. Note that if `A` doesn't
-have the type tag, it must itself be symmetric or Hermitian.
+`A` is as for [`ldlt`](@ref).
 
 `A` must have the sparsity pattern of the matrix that `F` was computed from, since only
 the numerical factorization is redone.
@@ -2021,9 +2035,10 @@ end
     ldlt(A::SparseMatrixCSC; shift = 0.0, check = true, perm=nothing) -> CHOLMOD.Factor
 
 Compute the ``LDL'`` factorization of a sparse matrix `A`.
-`A` must be a [`SparseMatrixCSC`](@ref) or a [`Symmetric`](@ref)/[`Hermitian`](@ref)
-view of a `SparseMatrixCSC`. Note that if `A` doesn't
-have the type tag, it must itself be symmetric or Hermitian.
+`A` is a [`SparseMatrixCSC`](@ref) that is Hermitian, which for a real matrix means
+symmetric, or a [`Hermitian`](@ref) or real [`Symmetric`](@ref) view of a
+`SparseMatrixCSC`, which reads one triangle. Any other `A`, a complex `Symmetric` view
+among them, throws an `ArgumentError`.
 A fill-reducing permutation is used. `F = ldlt(A)` is most frequently
 used to solve systems of equations `A*x = b` with `F\\b`. The returned
 factorization object `F` also supports the methods [`diag`](@ref),
@@ -2119,7 +2134,7 @@ _cholmodeltype(::Type{T}) where {T<:Union{Real,Complex{<:Real}}} = float(T) <: V
 Update an `LDLt` or `LLt` Factorization `F` of `A` to a factorization of `A ± C*C'`.
 
 If sparsity preserving factorization is used, i.e. `L*L' == P*A*P'` then the new
-factor will be `L*L' == P*A*P' + C'*C`
+factor will be `L*L' == P*A*P' + C*C'`
 
 `update`: `Cint(1)` for `A + CC'`, `Cint(0)` for `A - CC'`
 """
