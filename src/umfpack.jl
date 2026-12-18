@@ -353,10 +353,10 @@ function UmfpackLU(S::AbstractSparseMatrixCSC{Tv, Ti};
     )
 end
 # UMFPACK reads `UMFPACK_CONTROL` settings from the vector it is passed, whatever its length,
-# so a `control` of another length is refused here, before any C call. Its values are
-# converted to `Float64`, as they always were.
+# so a shorter `control` is refused here, before any C call. Its values are converted to
+# `Float64`.
 function _checkcontrol(control)
-    control isa AbstractVector{<:Real} && length(control) == UMFPACK_CONTROL && return control
+    control isa AbstractVector{<:Real} && length(control) >= UMFPACK_CONTROL && return control
     throw(ArgumentError(lazy"`UMFPACKSolver` takes as the `control` of `lu` a vector of `UMFPACK_CONTROL` = $UMFPACK_CONTROL real values, as `UMFPACK.get_umfpack_control(Tv, Ti)` returns; got $(summary(control))"))
 end
 
@@ -464,7 +464,7 @@ Any other keyword throws an `ArgumentError`.
 The `control` vector defaults to this package's configuration of UMFPACK, which differs from
 UMFPACK's defaults in that iterative refinement is off. It can be changed by passing a vector
 of `UMFPACK_CONTROL` (20) values, see the UMFPACK manual for possible
-configurations; a `control` of another length throws an `ArgumentError`.
+configurations; a shorter `control` throws an `ArgumentError`.
 For example to reenable iterative refinement:
 
 ```julia

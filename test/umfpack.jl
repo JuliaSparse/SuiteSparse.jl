@@ -695,7 +695,7 @@ end
     end
 
     @static if COMPREHENSIVE
-    @testset "a control of another length is refused" begin
+    @testset "a control that is too short is refused" begin
         A = sparse([4.0 1 0; 1 4 1; 0 1 4])
         # UMFPACK reads `UMFPACK_CONTROL` values from the vector, whatever its length
         @test_throws ArgumentError lu(A; control=[1.0])
