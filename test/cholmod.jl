@@ -1258,6 +1258,13 @@ end
     G = CHOLMOD.lowrankdowndate(cholesky(A), v)
     @test det(G) ≈ det(Matrix(A) - v*v') ≈ -26
     @test_throws DomainError logdet(G)
+    # one that makes it singular throws, and leaves the factorization failed
+    F = cholesky(SparseMatrixCSC{Tv,Ti2}(sparse(Diagonal(Tv[4, 4, 4]))))
+    @test_throws ZeroPivotException CHOLMOD.lowrankdowndate(F, v)
+    @test issuccess(F)
+    @test_throws ZeroPivotException CHOLMOD.lowrankdowndate!(F, v)
+    @test !issuccess(F)
+    @test_throws ZeroPivotException F \ Tv[1, 2, 3]
 end
 
 @static if COMPREHENSIVE

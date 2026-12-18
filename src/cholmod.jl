@@ -2173,12 +2173,42 @@ A downdate of a positive definite `A` can leave a matrix that is not. An indefin
 `A - C*C'` is factorized as LDLᵀ, with negative entries in `D`, in the fill-reducing order
 that `F` was computed in for `A`. In that order the factorization can meet a zero or a tiny
 pivot, and then solve inaccurately, even where `A - C*C'` is nonsingular; factorize it anew
-with `ldlt` when it may have become indefinite. A singular result is not detected:
-`issuccess(F)` stays `true`, but solves give entries that are `Inf` or `NaN`.
+with `ldlt` when it may have become indefinite. A downdate that leaves an exactly zero pivot
+in `D` throws a `ZeroPivotException` with the column of `F.L` of the first one, and leaves `F`
+failed: `issuccess(F)` is `false` and a solve throws until `F` is refactorized. Like `ldlt`,
+it catches only an exactly zero pivot: a nearly singular matrix, whose pivots round to small
+nonzero values, is not detected.
 """
 function sparse_lowrankdowndate!(F::Factor{Tv,Ti}, C::SparseMatrixCSC{Tv,Ti}) where {Tv<:VTypes,Ti}
     check_real_updown(F)
-    @lock F.lock lowrankupdowndate!(F, Sparse{Tv,Ti}(C[get_perm(F), :]), Cint(0))
+    @lock F.lock begin
+        succeeded = issuccess(F)
+        lowrankupdowndate!(F, Sparse{Tv,Ti}(C[get_perm(F), :]), Cint(0))
+        # CHOLMOD does not check the pivots of a downdate, which a factorization that had
+        # failed already need not have
+        j = succeeded ? zeropivot(F) : 0
+        j == 0 || (setminor!(F, j - 1); throw(LinearAlgebra.ZeroPivotException(j)))
+    end
+    return F
+end
+
+# The first column of the simplicial LDLᵀ factor `F`, which every update and downdate
+# leaves, whose pivot in `D` is zero, or 0 if there is none.
+function zeropivot(F::Factor{Tv}) where {Tv}
+    GC.@preserve F begin
+        f = unsafe_load(typedpointer(F))
+        x = Ptr{Tv}(f.x)
+        for j in 1:Int(f.n)
+            iszero(unsafe_load(x, unsafe_load(f.p, j) + 1)) && return j
+        end
+    end
+    return 0
+end
+# Mark `F` as failed at the 0-based column `minor`, as CHOLMOD marks a factorization that fails
+function setminor!(F::Factor, minor::Integer)
+    T = eltype(typedpointer(F))
+    offset = fieldoffset(T, findfirst(==(:minor), fieldnames(T))::Int)
+    GC.@preserve F unsafe_store!(Ptr{Csize_t}(pointer(F) + offset), Csize_t(minor))
     return F
 end
 
