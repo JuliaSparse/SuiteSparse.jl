@@ -15,9 +15,10 @@ import LinearAlgebra: Factorization, AdjointFactorization, TransposeFactorizatio
 using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
 import .._checkconvertible
-import .._check_workspace_aliasing, .._throwsolverkeywords
+import .._check_workspace_aliasing
 import SparseArrays: nnz, sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_refactorize!,
     sparse_det, sparse_logabsdet, sparse_rcond, sparse_workspace
+using SparseArrays: throw_solver_keywords
 using SparseArrays: SparseFactorization
 using SparseArrays: SparseSolver
 
@@ -391,7 +392,6 @@ Base.copy(F::UmfpackLU, ::UmfpackWS) = copy(F)
 # the arrays the factorization is stored in, for LinearAlgebra's aliasing checks
 LinearAlgebra.aliasparts(F::UmfpackLU) = (getfield(F, :colptr), getfield(F, :rowval),
     getfield(F, :nzval), getfield(F, :control), getfield(F, :info))
-Base.copy(F::T) where {T <: UMFAdjOrTransLU} = T(copy(parent(F)))
 Base.copy(F::T, ::UmfpackWS) where {T <: UMFAdjOrTransLU} = T(copy(parent(F)))
 
 # The default deepcopy would duplicate the raw symbolic and numeric pointers into
@@ -515,7 +515,7 @@ LinearAlgebra.lu(::AbstractSparseMatrixCSC{Tv,Ti}) where {Tv<:UMFVTypes,Ti<:UMFI
 function sparse_factorize(f::typeof(lu), alg::UMFPACKSolver, S::SparseMatrixCSC{Tv,Ti}; check::Bool = true,
                           allowsingular::Bool = false, q = nothing, control = get_umfpack_control(Tv, Ti),
                           kws...) where {Tv<:UMFVTypes,Ti<:UMFITypes}
-    isempty(kws) || _throwsolverkeywords(f, alg, kws, (:check, :allowsingular, :q, :control))
+    isempty(kws) || throw_solver_keywords(f, alg, kws, (:check, :allowsingular, :q, :control))
     res = UmfpackLU(S; control)
     umfpack_numeric!(res; q)
     check && _checksuccess(res, allowsingular)
@@ -586,7 +586,7 @@ LinearAlgebra.lu!(::UmfpackLU, ::AbstractSparseMatrixCSC)
 # documents the method of SparseArrays, which calls the one below
 function sparse_refactorize!(::typeof(lu), F::UmfpackLU{Tv, Ti}, S::AbstractSparseMatrixCSC;
   check::Bool=true, allowsingular::Bool=false, reuse_symbolic::Bool=true, q=nothing, kws...) where {Tv, Ti}
-    isempty(kws) || _throwsolverkeywords(lu!, UMFPACKSolver(), kws, (:check, :allowsingular, :reuse_symbolic, :q))
+    isempty(kws) || throw_solver_keywords(lu!, UMFPACKSolver(), kws, (:check, :allowsingular, :reuse_symbolic, :q))
     zerobased = getcolptr(S)[1] == 0
     if max(size(S)..., length(getnzval(S))) >= typemax(Ti)
         throw(ArgumentError(lazy"matrix of size $(size(S)) with $(length(getnzval(S))) stored entries does not fit the $Ti indices of $(typeof(F)); use lu(S) instead"))
@@ -1183,7 +1183,7 @@ _umfpack_sys(::typeof(transpose)) = UMFPACK_Aat
 function sparse_ldiv!(X::StridedVecOrMat{T}, lu::UmfpackLU{T}, B::StridedVecOrMat{T}, op;
                        workspace::Union{Nothing,UmfpackWS} = nothing) where {T}
     LinearAlgebra.checkaliasing(X, lu)
-    _check_workspace_aliasing(workspace, X, B, lu)
+    _check_workspace_aliasing(workspace, B)
     ws = workspace === nothing ? UmfpackWS(lu) : workspace
     sys = _umfpack_sys(op)
     if X === B

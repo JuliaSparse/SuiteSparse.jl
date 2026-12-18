@@ -18,23 +18,16 @@ decrement(A::AbstractArray) = let y = Array(A)
     y .= y .- oneunit(eltype(A))
 end
 
-# Throws the `ArgumentError` of the solver `alg` for the keywords `kws` of `f`, `kws` not
-# empty, that it does not take, naming those it takes, `names`. Every `sparse_factorize` and
-# `sparse_refactorize!` collects the keywords it does not name and calls this for them.
-@noinline _throwsolverkeywords(f, alg, kws, names::Tuple{Vararg{Symbol}}) =
-    throw(ArgumentError(LazyString("`", nameof(typeof(alg)), "` takes the keywords ", _keywordlist(names),
-        " of `", f, "`, not ", _keywordlist(keys(kws)))))
-_keywordlist(names) = join(map(n -> string('`', n, '`'), collect(names)), ", ", " and ")
-
 # dense operands of the solvers, which copy an adjoint or transpose
 const StridedVecOrMatMaybeAdjOrTrans{Tv} = Union{StridedVecOrMat{Tv}, AdjOrTrans{Tv,<:StridedVecOrMat}}
 
-# A solve writes the caller's workspace while it reads the right-hand side `B` and the
-# factorization `F`, and between writes to the output `X`.
-_check_workspace_aliasing(::Nothing, X, B, F) = nothing
-@inline function _check_workspace_aliasing(ws, X, B, F)
-    (LinearAlgebra.deepmightalias(ws, X) || LinearAlgebra.deepmightalias(ws, B) ||
-        LinearAlgebra.deepmightalias(ws, F)) && _throw_workspace_aliasing()
+# A solve writes the caller's workspace while it reads the right-hand side `B`. Only the
+# solver knows that it reads `B` then rather than a copy of it, so it checks the two here.
+# SparseArrays checks the workspace against the output and the factorization before it calls
+# `sparse_ldiv!`, with the same error.
+_check_workspace_aliasing(::Nothing, B) = nothing
+@inline function _check_workspace_aliasing(ws, B)
+    LinearAlgebra.deepmightalias(ws, B) && _throw_workspace_aliasing()
     return nothing
 end
 @noinline _throw_workspace_aliasing() = throw(ArgumentError(
