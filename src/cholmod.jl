@@ -2320,6 +2320,26 @@ const FactorComponentRHS = Union{StridedVecOrMatMaybeAdjOrTrans, SparseVectorOrM
 
 (\)(L::FactorSameSystem, B::Dense) = solve(CHOLMOD_A, _factor(L), B)
 (\)(L::FactorSameSystem, B::Sparse) = spsolve(CHOLMOD_A, _factor(L), B)
+# `transpose(F)` of a complex `F` solves the conjugate system, `transpose(A) == conj(A)`, as
+# `conj(F \ conj(B))`
+(\)(L::TransposeFactorization{<:Complex,<:Factor}, B::Dense) =
+    _conj!(solve(CHOLMOD_A, parent(L), _conjcopy(B)))
+(\)(L::TransposeFactorization{<:Complex,<:Factor}, B::Sparse) =
+    _conj!(spsolve(CHOLMOD_A, parent(L), _conjcopy(B)))
+_conjcopy(B::Union{Dense{<:Real},Sparse{<:Real}}) = B
+_conjcopy(B::Union{Dense,Sparse}) = _conj!(copy(B))
+# The values of `B` conjugated where it is, including the slots that a `Sparse` does not use
+function _conj!(B::Dense{T}) where {T}
+    GC.@preserve B conj!(_dense_array(B))
+    return B
+end
+function _conj!(B::Sparse{T}) where {T}
+    GC.@preserve B begin
+        s = unsafe_load(structpointer(B))
+        conj!(unsafe_wrap(Array, Ptr{T}(s.x), Int(s.nzmax); own = false))
+    end
+    return B
+end
 
 # Julia array -> fill dense_b fields and return pointer to it
 # CHOLMOD Dense object -> struct is already set up by CHOLMOD, return b.ptr directly

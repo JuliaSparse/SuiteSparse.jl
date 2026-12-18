@@ -1436,6 +1436,13 @@ end
     Xc = transpose(cholesky(Ac)) \ Nc
     @test Xc isa SparseMatrixCSC{Complex{Tv}}
     @test transpose(Ac) * Xc ≈ Nc
+    # and solves CHOLMOD's own right-hand sides in them, which it leaves unchanged
+    b = Complex{Tv}[1 + im, 2, 3im]
+    D = CHOLMOD.Dense(b)
+    @test Vector((transpose(cholesky(Ac)) \ D)::CHOLMOD.Dense{Complex{Tv}}) ≈ transpose(Matrix(Ac)) \ b
+    @test Vector(D) == b
+    @test Matrix((transpose(ldlt(Ac)) \ CHOLMOD.Sparse(Nc))::CHOLMOD.Sparse{Complex{Tv}}) ≈
+        transpose(Matrix(Ac)) \ Matrix(Nc)
 end
 
 @static if COMPREHENSIVE
