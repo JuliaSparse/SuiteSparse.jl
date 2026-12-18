@@ -562,7 +562,7 @@ end
 @testset "no strategies" begin
     A = I + fixture(Float64, 10, 10)
     for i in (ColumnNorm, (@static COMPREHENSIVE ? (RowMaximum, NoPivot) : ())...)
-        @test_throws ErrorException qr(A, i())
+        @test_throws ArgumentError qr(A, i())
     end
     @static if COMPREHENSIVE
     # a view is copied to a SparseMatrixCSC and factorized by SPQR
