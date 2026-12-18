@@ -23,7 +23,8 @@ import LinearAlgebra: (\), AdjointFactorization, TransposeFactorization,
 
 using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval
-import .._throwsolverkeywords, ..SparseSolveRHS
+import ..SparseSolveRHS
+using SparseArrays: throw_solver_keywords
 import SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_ldiv,
     sparse_refactorize!, sparse_logabsdet, sparse_det, sparse_rcond, sparse_workspace,
     sparse_lowrankupdate!, sparse_lowrankdowndate!
@@ -918,10 +919,6 @@ for TI ∈ IndexTypes
 end
 end
 
-copy(F::AdjointFactorization{<:Any,<:Factor}) = AdjointFactorization(copy(parent(F)))
-copy(F::LinearAlgebra.TransposeFactorization{<:Any,<:Factor}) =
-    LinearAlgebra.TransposeFactorization(copy(parent(F)))
-
 # The default deepcopy would duplicate the raw pointer into a wrapper without a
 # finalizer, leaving it dangling once the original is freed or refactorized in place.
 function Base.deepcopy_internal(x::Union{Dense,Sparse,Factor}, stackdict::IdDict)
@@ -1722,7 +1719,7 @@ const _CholmodRefactorMatrix = Hermitian{<:Union{Real,Complex{<:Real}},<:SparseM
 # the keywords of `cholesky!` and `ldlt!` of a `Sparse`; CHOLMOD always reuses the analysis of
 # the pattern of the matrix that `F` factorized
 function _cholmodrefactorkeywords(f, f!; shift::Real = 0.0, check::Bool = true, reuse_symbolic::Bool = true, kws...)
-    isempty(kws) || _throwsolverkeywords(f!, CHOLMODSolver(), kws, (:shift, :check, :reuse_symbolic))
+    isempty(kws) || throw_solver_keywords(f!, CHOLMODSolver(), kws, (:shift, :check, :reuse_symbolic))
     reuse_symbolic || throw(ArgumentError(lazy"`$(f!)` of a `CHOLMOD.Factor` reuses its analysis of the pattern. Compute a new factorization with `$f` to analyze the pattern anew."))
     return (; shift, check)
 end
@@ -2098,7 +2095,7 @@ sparse_factorize(f::typeof(ldlt), alg::CHOLMODSolver, A::Hermitian; kws...) =
 # the keywords of `cholesky` and `ldlt` of a `Sparse`
 function _cholmodkeywords(f, alg; shift::Real = 0.0, check::Bool = true,
                           perm::Union{Nothing,AbstractVector{<:Integer}} = nothing, kws...)
-    isempty(kws) || _throwsolverkeywords(f, alg, kws, (:shift, :check, :perm))
+    isempty(kws) || throw_solver_keywords(f, alg, kws, (:shift, :check, :perm))
     return (; shift, check, perm)
 end
 

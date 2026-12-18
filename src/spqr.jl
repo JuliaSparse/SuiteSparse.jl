@@ -30,7 +30,8 @@ const ORDERINGS = [ORDERING_FIXED, ORDERING_NATURAL, ORDERING_COLAMD, ORDERING_C
 
 using ..SparseArrays
 using ..SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
-import .._check_workspace_aliasing, .._throwsolverkeywords
+import .._check_workspace_aliasing
+using ..SparseArrays: throw_solver_keywords
 import ..SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default
 using ..SparseArrays: SparseSolver, SparseFactorization, SparseQ
 import ..SparseArrays: sparse_ldiv!, sparse_rank, sparse_workspace, sparse_qmul!, sparse_rmulq!,
@@ -371,12 +372,12 @@ const SPQRDirect = Union{Float64,ComplexF64}
 const SPQRNarrow = Union{Float16,Float32,ComplexF16,ComplexF32}
 function sparse_factorize(f::typeof(qr), alg::SPQRSolver, A::SparseMatrixCSC{<:SPQRDirect};
                           tol=_default_tol(A), ordering=ORDERING_DEFAULT, kws...)
-    isempty(kws) || _throwsolverkeywords(f, alg, kws, (:tol, :ordering))
+    isempty(kws) || throw_solver_keywords(f, alg, kws, (:tol, :ordering))
     return _spqr(A; tol, ordering)
 end
 function sparse_factorize(f::typeof(qr), alg::SPQRSolver, A::SparseMatrixCSC{T,Ti}; tol=_default_tol(A),
                           ordering=ORDERING_DEFAULT, kws...) where {T<:SPQRNarrow,Ti}
-    isempty(kws) || _throwsolverkeywords(f, alg, kws, (:tol, :ordering))
+    isempty(kws) || throw_solver_keywords(f, alg, kws, (:tol, :ordering))
     return QRSparse{T}(_spqr(convert(SparseMatrixCSC{T<:Real ? Float64 : ComplexF64,Ti}, A); tol, ordering))
 end
 sparse_matrixtype(::typeof(qr), ::SPQRSolver, ::Type{MT}) where {T<:Union{SPQRDirect,SPQRNarrow},Ti<:CHOLMOD.ITypes,MT<:SparseMatrixCSC{T,Ti}} = MT
@@ -520,9 +521,6 @@ function Base.copy(F::QRSparse)
     τ = copy(F.τ)
     QRSparse(factors, τ, copy(F.R), copy(F.cpiv), copy(F.rpivinv))
 end
-Base.copy(F::AdjointFactorization{<:Any,<:QRSparse}) = AdjointFactorization(copy(parent(F)))
-Base.copy(F::LinearAlgebra.TransposeFactorization{<:Any,<:QRSparse}) =
-    LinearAlgebra.TransposeFactorization(copy(parent(F)))
 
 # the arrays the factorization is stored in, for LinearAlgebra's aliasing checks; `Q`
 # holds `factors` and `τ`
@@ -667,7 +665,7 @@ julia> qr(A)\\fill(1.0, 4)
 function _ldiv_qr!(X::StridedVecOrMat{T}, F::QRSparse{T}, B::StridedVecOrMat{T},
                    workspace::Union{Nothing,SpqrWS{T}}) where {T}
     LinearAlgebra.checkaliasing(X, F) # X may be B, which is read into the workspace first
-    _check_workspace_aliasing(workspace, X, B, F)
+    _check_workspace_aliasing(workspace, B)
     if size(F, 1) != size(B, 1)
         throw(DimensionMismatch("size(F) = $(size(F)) but size(B) = $(size(B))"))
     end
@@ -764,7 +762,7 @@ julia> A'x
 function _ldiv_qr!(X::StridedVecOrMat{T}, Fadj::AdjointQRSparse{T}, B::StridedVecOrMat{T},
                    workspace::Union{Nothing,SpqrWS{T}}) where {T}
     LinearAlgebra.checkaliasing(X, Fadj)
-    _check_workspace_aliasing(workspace, X, B, Fadj)
+    _check_workspace_aliasing(workspace, B)
     F = parent(Fadj)
     m, n = size(F)
     # Solving A'x = b for a wide A would be an overdetermined problem requiring a
