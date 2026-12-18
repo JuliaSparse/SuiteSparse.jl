@@ -33,7 +33,8 @@ using ..SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
 import .._check_workspace_aliasing, .._throwsolverkeywords
 import ..SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default
 using ..SparseArrays: SparseSolver, SparseFactorization, SparseQ
-import ..SparseArrays: sparse_ldiv!, sparse_rank, sparse_workspace, sparse_qmul!, sparse_rmulq!
+import ..SparseArrays: sparse_ldiv!, sparse_rank, sparse_workspace, sparse_qmul!, sparse_rmulq!,
+    sparse_qdet
 struct SPQRSolver <: SparseSolver end
 using ..CHOLMOD
 using ..CHOLMOD: change_stype!, free!
@@ -484,6 +485,11 @@ end
 # C * op(Q), on the rows of C itself
 sparse_rmulq!(C::StridedMatrix{T}, F::QRSparse{T}, op) where {T} =
     _reflectrows!(C, F, op === adjoint, false, size(C, 1) > _QROWS)
+# The determinant of Q, the product of those of its reflectors, each of which has the eigenvalue
+# 1 - τ * h'h on h and 1 elsewhere. As the reflector is orthogonal or unitary, that is -1 for a
+# real τ that is not zero, and -sign(τ)^2 for a complex one, as LinearAlgebra computes it.
+sparse_qdet(F::QRSparse{T}) where {T} =
+    prod(τ -> iszero(τ) ? one(τ) : -sign(τ)^2, getfield(F, :τ); init = one(T))
 
 # `getfield` rather than `F.rpivinv`: a recursive `getproperty` call is not inferred.
 @inline function Base.getproperty(F::QRSparse, d::Symbol)
