@@ -331,7 +331,7 @@ end
         F = lu(view(A, :, :))
         @test F isa UMFPACK.UmfpackLU{Float64,Int}
         @test F \ b ≈ Matrix(A) \ b
-        @test_throws "Pivoting" lu(A, LinearAlgebra.RowMaximum())
+        @test_throws ArgumentError lu(A, LinearAlgebra.RowMaximum())
     end
     end
 

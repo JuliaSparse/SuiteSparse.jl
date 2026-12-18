@@ -1320,7 +1320,7 @@ end
     A = fixture(Tv, 10, 10); A = A'A + I
     @test issuccess(cholesky(view(A, :, :)))
     @test issuccess(cholesky(Symmetric(view(A, :, :))))
-    @test_throws ErrorException cholesky(view(A, :, :), RowMaximum())
+    @test_throws ArgumentError cholesky(view(A, :, :), RowMaximum())
     @test issuccess(cholesky(A, NoPivot()))
     @test issuccess(cholesky(view(A, :, :), NoPivot()))
 

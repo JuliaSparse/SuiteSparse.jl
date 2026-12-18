@@ -5,7 +5,7 @@ SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 SuiteSparse = "4607b0f0-06f3-5cda-b6b1-a6196a1729e9"
 
 [sources]
-SparseArrays = {url = "https://github.com/JuliaSparse/SparseArrays.jl", rev = "main"}
+SparseArrays = {url = "https://github.com/JuliaSparse/SparseArrays.jl", rev = "vs/lu-pivoting-argumenterror"}
 SuiteSparse = {path = ".."}
 
 [compat]
