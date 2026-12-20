@@ -316,9 +316,8 @@ solve least squares or underdetermined problems with [`\\`](@ref). The function 
     computed in double precision and needs temporary storage for the double-precision
     copies of `A` and of the factors; integers and rationals return a `Float64` or
     `ComplexF64` factorization. SPQR takes no other matrix, such as one of `BigFloat` or
-    one with an index type other than `Int32` or `Int64`: `SparseArrays.DenseSolver`
-    factorizes a dense copy of it, without these keywords, and `qr` returns a
-    factorization of LinearAlgebra.
+    one with an index type other than `Int32` or `Int64`: a solver of SparseArrays
+    factorizes it, without these keywords, and `qr` returns that solver's factorization.
 
 # Examples
 ```jldoctest
@@ -423,7 +422,7 @@ sparse_matrixtype(::typeof(qr), ::SPQRSolver, ::Type{<:SparseMatrixCSC{<:SPQRCon
 sparse_matrixtype(::typeof(qr), ::SPQRSolver, ::Type{<:SparseMatrixCSC{<:Complex{<:SPQRConvert},Ti}}) where {Ti<:CHOLMOD.ITypes} =
     SparseMatrixCSC{ComplexF64,Ti}
 # the default for exactly the matrices that SPQR takes, which leaves any other, such as one of
-# `BigFloat`, to LinearAlgebra's generic QR factorization
+# `BigFloat`, to the solvers of SparseArrays
 sparse_solver_default(f::typeof(qr), ::Type{MT}) where {MT<:SparseMatrixCSC} =
     sparse_matrixtype(f, SPQRSolver(), MT) === nothing ? nothing : SPQRSolver()
 
