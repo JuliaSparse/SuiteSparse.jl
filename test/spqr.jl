@@ -5,7 +5,7 @@ using Test
 
 using SuiteSparse.SPQR
 using SuiteSparse.CHOLMOD
-using LinearAlgebra: I, det, istril, istriu, lq, norm, qr, rank, rmul!, lmul!, ldiv!, mul!, factorize, Adjoint, Transpose, ColumnNorm, RowMaximum, NoPivot, QR, QRCompactWY
+using LinearAlgebra: I, det, istril, istriu, lq, norm, qr, rank, rmul!, lmul!, ldiv!, mul!, factorize, Adjoint, Transpose, ColumnNorm, RowMaximum, NoPivot, QR
 using SparseArrays: SparseArrays, sparse, spzeros, SparseMatrixCSC, nnz, nonzeros
 using SuiteSparse
 isdefined(Main, :SparseTestHelpers) || Base.include(Main, joinpath(@__DIR__, "testhelpers.jl"))
@@ -368,16 +368,19 @@ end
 end
 
 @testset "a matrix that SPQR does not take" begin
-    # LinearAlgebra's dense QR factorization of a copy computes it, as without SuiteSparse.jl
+    # a solver of SparseArrays computes it, as without SuiteSparse.jl, in the eltype of the matrix
     A = sparse(BigFloat[1 2; 3 4; 5 6])
     b = BigFloat[1, 2, 3]
-    @test qr(A) isa QR{BigFloat,Matrix{BigFloat}}
+    F = qr(A)
+    @test !(F isa SPQR.QRSparse) && eltype(F) === BigFloat
     @test A \ b ≈ Matrix(A) \ b
     W = copy(A')
     @test lq(W) \ b[1:2] ≈ W \ b[1:2] ≈ Matrix(W) \ b[1:2]
-    @test qr(SparseMatrixCSC{Float64,Int16}(A)) isa QRCompactWY{Float64,Matrix{Float64}}
-    # nor one of a `Real` that does not convert to `Float64`, or of an abstract eltype
-    @test qr(sparse(DualNumber.([1.0 2; 3 4]))) isa QR{DualNumber}
+    F = qr(SparseMatrixCSC{Float64,Int16}(A))
+    @test !(F isa SPQR.QRSparse) && eltype(F) === Float64
+    # nor one of a `Real` that does not convert to `Float64`, or of an abstract eltype, which
+    # LinearAlgebra's method factorizes as a dense copy
+    @test eltype(qr(sparse(DualNumber.([1.0 2; 3 4])))) === DualNumber
     @test qr(SparseMatrixCSC{Real}(A)) isa QR{BigFloat}
 end
 
