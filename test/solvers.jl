@@ -130,6 +130,61 @@ end
     end
 end
 
+@testset "the keyword `ordering`" begin
+    n = 40
+    # an arrow that points the wrong way: a fill-reducing ordering moves the full column
+    A = sparse(Float64(n) * I, n, n); A[:, 1] .= 1; A[1, :] .= 1; A[1, 1] = n
+    b = collect(1.0:n)
+    x = Matrix(A) \ b
+    @testset "$f" for f in (cholesky, ldlt)
+        @test f(A; ordering = :auto) \ b ≈ f(A; ordering = :amd) \ b ≈ f(A; ordering = :natural) \ b ≈ x
+        # CHOLMOD's own ordering is AMD, and the natural one is not postordered either
+        @test f(A).p == f(A; ordering = :amd).p != f(A; ordering = :natural).p == 1:n
+        @test_throws "`CHOLMODSolver` takes as the `ordering` of `$f` `:auto`, `:amd` or `:natural`, not :colamd" f(A; ordering = :colamd)
+        @test_throws ArgumentError f(A; ordering = nothing)
+        @test_throws "`perm` is the order of the columns itself" f(A; perm = 1:n, ordering = :natural)
+    end
+    @test_throws "`cholesky!` of a `CHOLMOD.Factor` reuses its analysis" cholesky!(cholesky(A), A; ordering = :natural)
+
+    @testset "lu" begin
+        for ordering in (:auto, :amd, :colamd, :natural)
+            @test lu(A; ordering) \ b ≈ x
+        end
+        # UMFPACK chooses its symmetric strategy for this matrix, which orders with AMD
+        @test lu(A).q == lu(A; ordering = :amd).q != lu(A; ordering = :colamd).q != 1:n
+        F = lu(A; ordering = :natural)
+        @test F.q == 1:n
+        # the ordering is in the control of the factorization, which `lu!` reads
+        @test lu!(F, 2A; reuse_symbolic = false).q == 1:n
+        @test_throws "`lu!` of an `UmfpackLU` keeps the ordering" lu!(F, A; ordering = :amd)
+        # the rows are still pivoted
+        C = sparse([1e-6 1 1; 1 1e-6 1; 1 1 1e-6])
+        F = lu(C; ordering = :natural)
+        @test F.q == 1:3 != F.p
+        # and the singletons still come first, unless the control turns their search off
+        B = copy(A); B[1, 3:n] .= 0; dropzeros!(B)
+        control = SuiteSparse.UMFPACK.get_umfpack_control(Float64, Int)
+        control[SuiteSparse.UMFPACK.JL_UMFPACK_SINGLETONS] = 0
+        @test lu(B; ordering = :natural).q != 1:n == lu(B; ordering = :natural, control).q
+        @test_throws "`UMFPACKSolver` takes as the `ordering` of `lu` `:auto`, `:amd`, `:colamd` or `:natural`, not :metis" lu(A; ordering = :metis)
+        @test_throws ArgumentError lu(A; ordering = 1)
+        @test_throws "`q` is the order of the columns itself" lu(A; q = 1:n, ordering = :colamd)
+    end
+
+    @testset "qr" begin
+        T = [A; A[2:6, :]]
+        c = collect(1.0:n+5)
+        for ordering in (:auto, :colamd, :natural)
+            @test qr(T; ordering) \ c ≈ Matrix(T) \ c
+        end
+        @test qr(T).pcol == qr(T; ordering = :colamd).pcol != qr(T; ordering = :natural).pcol == 1:n
+        # SPQR's own natural ordering moves the singletons to the front, here the last column
+        S = sparse([1.0 1 1 0; 1 1 0 0; 1 0 1 0; 0 0 1 3; 1 1 1 0])
+        @test qr(S; ordering = :natural).pcol == 1:4 != qr(S; ordering = SuiteSparse.SPQR.ORDERING_NATURAL).pcol
+        @test_throws "`SPQRSolver` takes as the `ordering` of `qr` `:auto`, `:colamd` or `:natural`, or one of the constants" qr(T; ordering = :amd)
+    end
+end
+
 @testset "\\ and factorize choose the same method" begin
     square = sparse((@static COMPREHENSIVE ? Float32 : Float64)[4 1 0; 0 4 2; 1 0 4])
     herm = sparse([4.0 1 0; 1 4 1; 0 1 4])

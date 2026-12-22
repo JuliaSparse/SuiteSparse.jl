@@ -24,11 +24,17 @@ const ORDERING_BESTAMD = Int32(9) # try COLAMD and AMD; pick best#
 const ORDERINGS = [ORDERING_FIXED, ORDERING_NATURAL, ORDERING_COLAMD, ORDERING_CHOLMOD,
                    ORDERING_AMD, ORDERING_METIS, ORDERING_DEFAULT, ORDERING_BEST,
                    ORDERING_BESTAMD]
-# SPQR takes the ordering as one of these integers. Any other value of the keyword `ordering`
-# of `qr` is refused, before any C call.
+# SPQR takes the ordering as one of these integers, and the keyword `ordering` of `qr` is one
+# of them or one of the symbols that the solvers of SparseArrays share, for which this
+# returns the integer. `:natural` is the fixed ordering, which keeps the columns where they
+# are: SPQR's own natural ordering still moves the singletons to the front. Any other value
+# is refused, before any C call.
 function _checkordering(ordering)
-    ordering isa Integer && ordering ∈ ORDERINGS && return ordering
-    throw(ArgumentError(lazy"`SPQRSolver` takes as the `ordering` of `qr` one of the constants `SPQR.ORDERING_DEFAULT`, `ORDERING_FIXED`, `ORDERING_NATURAL`, `ORDERING_COLAMD`, `ORDERING_CHOLMOD`, `ORDERING_AMD`, `ORDERING_METIS`, `ORDERING_BEST` and `ORDERING_BESTAMD`, not $(repr(ordering))"))
+    ordering isa Integer && ordering ∈ ORDERINGS && return Int32(ordering)
+    ordering === :auto && return ORDERING_DEFAULT
+    ordering === :colamd && return ORDERING_COLAMD
+    ordering === :natural && return ORDERING_FIXED
+    _throw_ordering("SPQRSolver", qr, "`:auto`, `:colamd` or `:natural`, or one of the constants `SPQR.ORDERING_DEFAULT`, `ORDERING_FIXED`, `ORDERING_NATURAL`, `ORDERING_COLAMD`, `ORDERING_CHOLMOD`, `ORDERING_AMD`, `ORDERING_METIS`, `ORDERING_BEST` and `ORDERING_BESTAMD`", ordering)
 end
 # and the tolerance as a real number, which it converts to `Float64`
 function _checktol(tol)
@@ -43,7 +49,7 @@ end
 
 using ..SparseArrays
 using ..SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
-import .._check_workspace_aliasing
+import .._check_workspace_aliasing, .._throw_ordering
 using ..SparseArrays: throw_solver_keywords
 import ..SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default
 using ..SparseArrays: SparseSolver, SparseFactorization, SparseQ
@@ -59,7 +65,8 @@ real or complex, with the index types of `QRSparse`, and factorizes it in `Float
 `ComplexF64`. It is the default solver of `qr` for these matrices; pass it as
 `qr(A; alg = SuiteSparse.SPQR.SPQRSolver())`, or name it in a project's preference as
 `"SuiteSparse.SPQR.SPQRSolver"`. Its keywords are those of
-[`qr`](@ref SPQR.qr).
+[`qr`](@ref SPQR.qr). As the `ordering` of `qr` it takes `:auto`, `:colamd` and `:natural`,
+and SPQR's own constants.
 
 !!! warning "Experimental"
     The interface for solvers is new in Julia 1.15 and may still change.
@@ -285,7 +292,7 @@ function _fixed_pivots(R::SparseMatrixCSC{Tv, Ti}) where {Tv, Ti}
 end
 
 """
-    qr(A::SparseMatrixCSC; tol=_default_tol(A), ordering=ORDERING_DEFAULT) -> QRSparse
+    qr(A::SparseMatrixCSC; tol=_default_tol(A), ordering=:auto) -> QRSparse
 
 Compute the `QR` factorization of a sparse matrix `A`. Fill-reducing row and column permutations
 are used such that `F.R = F.Q'*A[F.prow,F.pcol]`. The main application of this type is to
@@ -294,11 +301,14 @@ solve least squares or underdetermined problems with [`\\`](@ref). The function 
 - `tol`: a column whose norm falls to `tol` or below during the factorization is treated
   as zero, which is how rank deficiency is detected. The default is
   `20 * (m + n) * eps() * maximum(norm, eachcol(A))` for an `m × n` matrix.
-- `ordering`: the fill-reducing column ordering, one of the constants
-  `SPQR.ORDERING_DEFAULT` (SPQR's choice), `ORDERING_FIXED` and `ORDERING_NATURAL` (no
-  fill-reducing ordering), `ORDERING_COLAMD`, `ORDERING_AMD` (on `A'A`), `ORDERING_METIS`,
+- `ordering`: the fill-reducing column ordering: `:auto`, the default, for SPQR's choice,
+  `:colamd` for COLAMD, and `:natural` for none, which keeps the columns in their order.
+  It may also be one of SPQR's constants: `SPQR.ORDERING_DEFAULT`, which is `:auto`,
+  `ORDERING_COLAMD`, which is `:colamd`, `ORDERING_FIXED`, which is `:natural`,
+  `ORDERING_NATURAL` (no fill-reducing ordering, but the singletons, the columns that need
+  no elimination, come first), `ORDERING_AMD` (on `A'A`), `ORDERING_METIS`,
   `ORDERING_CHOLMOD`, `ORDERING_BEST` (the best of COLAMD, AMD and METIS) and
-  `ORDERING_BESTAMD` (the best of COLAMD and AMD). With `ORDERING_FIXED`, `F.pcol` is the
+  `ORDERING_BESTAMD` (the best of COLAMD and AMD). With `:natural`, `F.pcol` is the
   identity unless `A` is rank deficient, in which case the columns that SPQR finds
   dependent are moved to the end. Any other `ordering`, and a `tol` that is not a real
   number, throw an `ArgumentError`.
@@ -357,8 +367,8 @@ Column permutation:
 """
 LinearAlgebra.qr(::SparseMatrixCSC{Tv,Ti}) where {Ti<:CHOLMOD.ITypes,Tv<:Union{Float64,ComplexF64}}
 # documents the method of SparseArrays, which calls the one below
-function _spqr(A::SparseMatrixCSC{Tv, Ti}; tol=_default_tol(A), ordering=ORDERING_DEFAULT) where {Ti<:CHOLMOD.ITypes, Tv<:Union{Float64, ComplexF64}}
-    _checkordering(ordering)
+function _spqr(A::SparseMatrixCSC{Tv, Ti}; tol=_default_tol(A), ordering=:auto) where {Ti<:CHOLMOD.ITypes, Tv<:Union{Float64, ComplexF64}}
+    ordering = _checkordering(ordering)
     _checktol(tol)
     # Initialize all output pointers to NULL so that the frees below never
     # see garbage if SPQR returns without writing one of them.
@@ -404,12 +414,12 @@ end
 const SPQRDirect = Union{Float64,ComplexF64}
 const SPQRNarrow = Union{Float16,Float32,ComplexF16,ComplexF32}
 function sparse_factorize(f::typeof(qr), alg::SPQRSolver, A::SparseMatrixCSC{<:SPQRDirect};
-                          tol=_default_tol(A), ordering=ORDERING_DEFAULT, kws...)
+                          tol=_default_tol(A), ordering=:auto, kws...)
     isempty(kws) || throw_solver_keywords(f, alg, kws, (:tol, :ordering))
     return _spqr(A; tol, ordering)
 end
 function sparse_factorize(f::typeof(qr), alg::SPQRSolver, A::SparseMatrixCSC{T,Ti}; tol=_default_tol(A),
-                          ordering=ORDERING_DEFAULT, kws...) where {T<:SPQRNarrow,Ti}
+                          ordering=:auto, kws...) where {T<:SPQRNarrow,Ti}
     isempty(kws) || throw_solver_keywords(f, alg, kws, (:tol, :ordering))
     return QRSparse{T}(_spqr(convert(SparseMatrixCSC{T<:Real ? Float64 : ComplexF64,Ti}, A); tol, ordering))
 end

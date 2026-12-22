@@ -186,19 +186,24 @@ not currently speed up when run from several threads, and can slow down
 The defaults suit most problems. These keywords change them; the docstring of each
 function has the detail.
 
+- Every factorization takes `ordering`, the way to find a fill-reducing order of the
+  columns, with the values that the solvers of SparseArrays take too: `:auto`, the default,
+  is the library's choice, and `:natural` none, which keeps the columns in their order.
+  `cholesky`, `ldlt` and `lu` take `:amd`, an approximate minimum degree ordering of a
+  symmetric pattern, and `lu` and `qr` take `:colamd`, one of the columns of any pattern.
+  `qr` also takes SPQR's constants, such as `SPQR.ORDERING_METIS`.
 - `cholesky` and `ldlt` take `perm`, a permutation to use instead of CHOLMOD's
   fill-reducing ordering, and `shift`, to factorize `A + shift*I` without forming it.
 - `lu` takes `q`, an initial column ordering, and `control`, UMFPACK's vector of settings.
   Unlike UMFPACK itself, this package turns iterative refinement off by default.
-- `qr` takes `ordering`, the fill-reducing column ordering, and `tol`: columns whose norm
-  drops to `tol` or below are treated as zero, which is how rank deficiency is detected.
-  `rank(F)` is the numerical rank for that `tol`.
+- `qr` takes `tol`: columns whose norm drops to `tol` or below are treated as zero, which
+  is how rank deficiency is detected. `rank(F)` is the numerical rank for that `tol`.
 
 ```jldoctest
 julia> A = sparse([2.0 1 1; 1 2 0; 1 0 2]);
 
-julia> nnz(cholesky(A)), nnz(cholesky(A; perm = 1:3))
-(5, 6)
+julia> nnz(cholesky(A)), nnz(cholesky(A; perm = 1:3)), nnz(cholesky(A; ordering = :natural))
+(5, 6, 6)
 
 julia> B = sparse([1.0 1; 1 1; 1 1 + 1e-10]);
 
