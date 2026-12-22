@@ -188,10 +188,12 @@ function has the detail.
 
 - Every factorization takes `ordering`, the way to find a fill-reducing order of the
   columns, with the values that the solvers of SparseArrays take too: `:auto`, the default,
-  is the library's choice, and `:natural` none, which keeps the columns in their order.
-  `cholesky`, `ldlt` and `lu` take `:amd`, an approximate minimum degree ordering of a
-  symmetric pattern, and `lu` and `qr` take `:colamd`, one of the columns of any pattern.
-  `qr` also takes SPQR's constants, such as `SPQR.ORDERING_METIS`.
+  is the library's choice, and `:natural` none, which keeps the columns in their order,
+  but for the singletons that UMFPACK moves to the front and the dependent columns that
+  SPQR moves to the end. `cholesky`, `ldlt` and `lu` take `:amd`, an approximate minimum
+  degree ordering of a symmetric pattern, and `lu` and `qr` take `:colamd`, one of the
+  columns of any pattern; for `lu` each also names the strategy by which UMFPACK chooses
+  its pivots. `qr` also takes SPQR's constants, such as `SPQR.ORDERING_METIS`.
 - `cholesky` and `ldlt` take `perm`, a permutation to use instead of CHOLMOD's
   fill-reducing ordering, and `shift`, to factorize `A + shift*I` without forming it.
 - `lu` takes `q`, an initial column ordering, and `control`, UMFPACK's vector of settings.
