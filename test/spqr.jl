@@ -310,8 +310,8 @@ end
          @test QR' \ c ≈ cref
      end
      @test_throws ArgumentError qr(A, ordering=(@static COMPREHENSIVE ? Int32(10) : 10))
-     # a value that is not an integer is refused as one that is none of SPQR's orderings
-     @test_throws ArgumentError qr(A, ordering=:colamd)
+     # a value that is neither one of SPQR's orderings nor a symbol that it takes
+     @test_throws ArgumentError qr(A, ordering=nothing)
      @test_throws ArgumentError qr(A, tol=:small)
 end
 end
