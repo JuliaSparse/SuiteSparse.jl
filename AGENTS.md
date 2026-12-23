@@ -40,6 +40,7 @@ sparse literal, but cannot see a factorization of a sparse variable.
 julia +nightly --project -e 'using Pkg; Pkg.test()'
 julia +nightly --project -e 'using Pkg; Pkg.test(test_args=["--comprehensive"])'
 julia .ci/check-gpl-usage.jl
+julia +nightly --project=docs .ci/check-manual-docstrings.jl
 ```
 
 ## Skills
