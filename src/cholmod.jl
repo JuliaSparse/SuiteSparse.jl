@@ -2508,6 +2508,10 @@ function _cholmod_sparse_ldiv(L::Factor{T}, B::SparseMatrixCSC{S,Ti}, op) where 
     op === transpose && T <: Complex && return conj(_cholmod_sparse_ldiv(L, conj(B), identity))
     return convert(SparseMatrixCSC{S,Ti}, SparseMatrixCSC(spsolve(CHOLMOD_A, L, _sparse_rhs(B))))
 end
+# A complex `B` with a real factor: its real and imaginary parts are solved with the factor as
+# it is, where CHOLMOD would copy the whole factor to complex for every solve.
+_cholmod_sparse_ldiv(L::Factor{<:Real}, B::SparseMatrixCSC{<:Complex}, op) =
+    complex.(_cholmod_sparse_ldiv(L, real(B), op), _cholmod_sparse_ldiv(L, imag(B), op))
 # CHOLMOD writes a solution with no gap between its columns
 _contiguous(x::StridedVecOrMat) = stride(x, 1) == 1 && stride(x, 2) == size(x, 1)
 # the factor in a wider precision, with which `F \ B` solves for a `B` of that eltype
