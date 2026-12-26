@@ -62,3 +62,6 @@ jobs:
       - run: julia --project=docs --color=yes docs/make.jl
         env:
           DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}
+      - name: Check the docstrings that Julia's manual leaves out
+        if: ${{ !cancelled() }}
+        run: julia --project=docs --color=yes .ci/check-manual-docstrings.jl
