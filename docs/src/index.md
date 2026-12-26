@@ -28,7 +28,11 @@ Each library is a solver of SparseArrays' interface for solvers, and the default
 factorizations: [`CHOLMOD.CHOLMODSolver`](@ref SuiteSparse.CHOLMOD.CHOLMODSolver),
 [`UMFPACK.UMFPACKSolver`](@ref SuiteSparse.UMFPACK.UMFPACKSolver) and
 [`SPQR.SPQRSolver`](@ref SuiteSparse.SPQR.SPQRSolver), whose docstrings say which matrices
-each takes.
+each takes. They are the default for the element types listed there and for no other, so
+that a package can make its own solver the default for an element type `T` that it defines,
+with a method of `SparseArrays.sparse_solver_default` such as
+`sparse_solver_default(::typeof(cholesky), ::Type{<:Hermitian{T,<:SparseMatrixCSC{T}}})` or
+`sparse_solver_default(::typeof(qr), ::Type{<:SparseMatrixCSC{T}})`.
 
 UMFPACK works in `Float64` and `ComplexF64` with `Int32` or `Int64` indices, and `lu`
 converts matrices of `Float16`, `Float32`, machine integers and rationals of them, real or
