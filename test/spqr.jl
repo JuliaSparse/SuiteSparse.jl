@@ -371,16 +371,26 @@ end
     # a solver of SparseArrays computes it, as without SuiteSparse.jl, in the eltype of the matrix
     A = sparse(BigFloat[1 2; 3 4; 5 6])
     b = BigFloat[1, 2, 3]
+    # the comparisons of `BigFloat` solutions are at its tolerance, which no solve in double
+    # precision meets
     F = qr(A)
-    @test !(F isa SPQR.QRSparse) && eltype(F) === BigFloat
-    @test A \ b ≈ Matrix(A) \ b
+    @test eltype(F) === BigFloat
+    @test F \ b ≈ A \ b ≈ Matrix(A) \ b
     W = copy(A')
     @test lq(W) \ b[1:2] ≈ W \ b[1:2] ≈ Matrix(W) \ b[1:2]
-    F = qr(SparseMatrixCSC{Float64,Int16}(A))
-    @test !(F isa SPQR.QRSparse) && eltype(F) === Float64
-    # nor one of a `Real` that does not convert to `Float64`, or of an abstract eltype, which
-    # LinearAlgebra's method factorizes as a dense copy
-    @test eltype(qr(sparse(DualNumber.([1.0 2; 3 4])))) === DualNumber
+    A16 = SparseMatrixCSC{Float64,Int16}(A)
+    F = qr(A16)
+    @test !(F isa SPQR.QRSparse)
+    @test F \ Float64.(b) ≈ Matrix(A16) \ Float64.(b)
+    # nor one of a `Real` that does not convert to `Float64`: the solution carries the
+    # derivative with respect to the first entry of the right-hand side, the first column of
+    # the inverse, which a factorization rounded to `Float64` loses
+    F = qr(sparse(DualNumber.([1.0 2; 3 4])))
+    y = F \ [DualNumber(1.0, 1.0), DualNumber(2.0, 0.0)]
+    @test eltype(F) === DualNumber
+    @test [v.v for v in y] ≈ [0, 0.5] atol = 1e-12
+    @test [v.d for v in y] ≈ [-2, 1.5]
+    # nor one of an abstract eltype, which LinearAlgebra's method factorizes as a dense copy
     @test qr(SparseMatrixCSC{Real}(A)) isa QR{BigFloat}
 end
 
