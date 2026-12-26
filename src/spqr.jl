@@ -423,9 +423,9 @@ sparse_matrixtype(::typeof(qr), ::SPQRSolver, ::Type{<:SparseMatrixCSC{<:SPQRCon
 sparse_matrixtype(::typeof(qr), ::SPQRSolver, ::Type{<:SparseMatrixCSC{<:Complex{<:SPQRConvert},Ti}}) where {Ti<:CHOLMOD.ITypes} =
     SparseMatrixCSC{ComplexF64,Ti}
 # the default for exactly the matrices that SPQR takes, which leaves any other, such as one of
-# `BigFloat`, to LinearAlgebra's generic QR factorization. The method names the eltypes, rather
-# than match any matrix and decide in its body, so that the method of another package for an
-# eltype of its own is neither ambiguous with it nor less specific than it.
+# `BigFloat`, to the solvers of SparseArrays. The method names the eltypes, rather than match
+# any matrix and decide in its body, so that the method of another package for an eltype of
+# its own is neither ambiguous with it nor less specific than it.
 const SPQREltypes = Union{SPQRDirect,SPQRNarrow,SPQRConvert,Complex{<:SPQRConvert}}
 sparse_solver_default(f::typeof(qr), ::Type{MT}) where {MT<:SparseMatrixCSC{<:SPQREltypes}} =
     sparse_matrixtype(f, SPQRSolver(), MT) === nothing ? nothing : SPQRSolver()
