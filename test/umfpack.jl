@@ -535,11 +535,11 @@ end
                 F = lu(A)
                 umfpack_report(F)
                 if reuse
-                    @test_throws ArgumentError lu!(F, D; reuse_symbolic=reuse)
-                    # the stale numeric factorization of A has been dropped, so
-                    # anything needing it refactors D against A's symbolic and fails again
-                    @test_throws ArgumentError umfpack_report(F)
-                    @test_throws ArgumentError F\b
+                    # UMFPACK refuses the pattern before `F` is written: the error names the
+                    # keyword that takes it, and `F` is still the factorization of `A`
+                    @test_throws "pass `reuse_symbolic = false`" lu!(F, D; reuse_symbolic=reuse)
+                    umfpack_report(F)
+                    @test F\b ≈ Matrix(A)\b
                 else
                     lu!(F, D; reuse_symbolic=reuse)
                     umfpack_report(F)
@@ -548,6 +548,19 @@ end
                 end
             end
         end
+    end
+
+    @static if COMPREHENSIVE
+    @testset "lu! with a pattern that UMFPACK does not tell from the one it analyzed, $Tv" for Tv in (Float64, ComplexF64)
+        # an entry moved within its column: the matrix and its factorization replace those in `F`
+        A = sparse(Tv[4 1 0; 1 5 2; 0 2 6])
+        B = sparse(Tv[4 1 0; 0 5 2; 1 2 6])
+        b = Tv[1, 2, 3]
+        F = lu(A)
+        @test lu!(F, B) === F
+        @test F \ b ≈ Matrix(B) \ b
+        @test F.L * F.U ≈ (F.Rs .* B)[F.p, F.q]
+    end
     end
 
     @testset "F.Rs and logabsdet when UMFPACK divides by the scale factors, $Tv, $Ti" for

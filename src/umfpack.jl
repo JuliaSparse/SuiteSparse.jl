@@ -558,9 +558,10 @@ sparse_solver_default(::typeof(lu),
 Compute the LU factorization of a sparse matrix `A`, reusing the symbolic
 factorization of an already existing LU factorization stored in `F`.
 Unless `reuse_symbolic` is set to false, the sparse matrix `A` must have an
-identical nonzero pattern as the matrix used to create the LU factorization `F`,
-otherwise an error is thrown. If the size of `A` and `F` differ, all vectors are
-resized accordingly and the symbolic factorization is computed anew.
+identical nonzero pattern as the matrix used to create the LU factorization `F`.
+For another pattern UMFPACK throws an `ArgumentError`, and `F` stays the factorization
+that it was; `reuse_symbolic = false` factorizes such a matrix. If the size of `A` and `F`
+differ, all vectors are resized accordingly and the symbolic factorization is computed anew.
 
 When `check = true`, an error is thrown if the decomposition fails.
 When `check = false`, responsibility for checking the decomposition's
@@ -617,28 +618,77 @@ function sparse_refactorize!(::typeof(lu), F::UmfpackLU{Tv, Ti}, S::AbstractSpar
         # the symbolic factors are those of a matrix of another size
         reuse_symbolic && _isnotnull(F.symbolic) && size(S) != (F.m, F.n) && (reuse_symbolic = false)
 
-        F.m = size(S, 1)
-        F.n = size(S, 2)
-
-        resize!(F.colptr, length(getcolptr(S)))
-        if zerobased
-            F.colptr .= getcolptr(S)
+        if reuse_symbolic && q === nothing && _isnotnull(F.symbolic) && !_samepattern(F, S, zerobased)
+            _refactorize_other_pattern!(F, S, zerobased)
+            check && _checksuccess(F, allowsingular)
         else
-            F.colptr .= getcolptr(S) .- one(Ti)
+            F.m = size(S, 1)
+            F.n = size(S, 2)
+            _setmatrix!(F.colptr, F.rowval, F.nzval, S, zerobased)
+            lu!(F; reuse_symbolic, check, allowsingular, q)
         end
-
-        resize!(F.rowval, length(getrowval(S)))
-        if zerobased
-            F.rowval .= getrowval(S)
-        else
-            F.rowval .= getrowval(S) .- one(Ti)
-        end
-
-        resize!(F.nzval, length(getnzval(S)))
-        F.nzval .= getnzval(S)
-
-        lu!(F; reuse_symbolic, check, allowsingular, q)
     end
+    return F
+end
+
+# copy the matrix `S` to the zero-based arrays of a factorization
+function _setmatrix!(colptr::Vector{Ti}, rowval::Vector{Ti}, nzval::Vector, S::AbstractSparseMatrixCSC,
+                     zerobased::Bool) where {Ti}
+    resize!(colptr, length(getcolptr(S)))
+    if zerobased
+        colptr .= getcolptr(S)
+    else
+        colptr .= getcolptr(S) .- one(Ti)
+    end
+
+    resize!(rowval, length(getrowval(S)))
+    if zerobased
+        rowval .= getrowval(S)
+    else
+        rowval .= getrowval(S) .- one(Ti)
+    end
+
+    resize!(nzval, length(getnzval(S)))
+    nzval .= getnzval(S)
+    return nothing
+end
+
+# whether `S`, of the size of the matrix in `F`, has its pattern too
+function _samepattern(F::UmfpackLU, S::AbstractSparseMatrixCSC, zerobased::Bool)
+    colptr, rowval = getcolptr(S), getrowval(S)
+    shift = zerobased ? 0 : 1
+    length(colptr) == length(F.colptr) || return false
+    for j in eachindex(colptr, F.colptr)
+        colptr[j] - shift == F.colptr[j] || return false
+    end
+    nz = Int(F.colptr[end])
+    (length(rowval) >= nz && length(F.rowval) >= nz) || return false
+    @inbounds for k in 1:nz
+        rowval[k] - shift == F.rowval[k] || return false
+    end
+    return true
+end
+
+# `S` has another pattern than the matrix whose symbolic factorization `F` holds. UMFPACK
+# refuses such a matrix where it detects the change, and is asked before `F` is written, with
+# arrays and statistics of the call's own: a refused `S` leaves `F` the factorization that it
+# was, and one that UMFPACK takes replaces the matrix and the numeric factorization in `F`.
+function _refactorize_other_pattern!(F::UmfpackLU{Tv,Ti}, S::AbstractSparseMatrixCSC, zerobased::Bool) where {Tv,Ti}
+    colptr, rowval, nzval = Ti[], Ti[], Tv[]
+    _setmatrix!(colptr, rowval, nzval, S, zerobased)
+    info = copy(F.info)
+    LibSuiteSparse.init_suitesparse()
+    status, numeric = _numeric(colptr, rowval, nzval, F.symbolic, F.control, info)
+    if status != UMFPACK_OK && status != UMFPACK_WARNING_singular_matrix
+        umfpack_free_numeric(numeric, Tv, Ti)
+        status == UMFPACK_ERROR_different_pattern && throw(ArgumentError(lazy"the pattern of the matrix differs from that of the matrix that the $(typeof(F)) was computed from, whose symbolic factorization `lu!` reuses; pass `reuse_symbolic = false` to compute it anew"))
+        umferror(status)
+    end
+    umfpack_free_numeric(F.numeric, Tv, Ti)
+    F.colptr, F.rowval, F.nzval = colptr, rowval, nzval
+    F.numeric = numeric
+    F.status = status
+    copyto!(F.info, info)
     return F
 end
 
@@ -826,6 +876,21 @@ for itype in UmfpackIndexTypes
             end
             return U
         end
+        # The numeric factorization of the matrix in the three zero-based arrays with a
+        # symbolic one: UMFPACK's status, and its numeric object, null where it failed, which
+        # the caller gives to a factorization. The statistics go to `info`.
+        function _numeric(colptr::Vector{$itype}, rowval::Vector{$itype}, nzval::Vector{Float64},
+                          symbolic::Symbolic{Float64,$itype}, control::Vector{Float64}, info::Vector{Float64})
+            tmp = Ref{Ptr{Cvoid}}(C_NULL)
+            status = $num_r(colptr, rowval, nzval, symbolic, tmp, control, info)
+            return status, Numeric{Float64, $itype}(tmp[])
+        end
+        function _numeric(colptr::Vector{$itype}, rowval::Vector{$itype}, nzval::Vector{ComplexF64},
+                          symbolic::Symbolic{ComplexF64,$itype}, control::Vector{Float64}, info::Vector{Float64})
+            tmp = Ref{Ptr{Cvoid}}(C_NULL)
+            status = $num_c(colptr, rowval, real(nzval), imag(nzval), symbolic, tmp, control, info)
+            return status, Numeric{ComplexF64, $itype}(tmp[])
+        end
         function umfpack_numeric!(U::UmfpackLU{Float64,$itype}; reuse_numeric=true, q=nothing)
             @lock U.lock begin
                 (reuse_numeric && _isnotnull(U.numeric)) && return U
@@ -837,10 +902,9 @@ for itype in UmfpackIndexTypes
                 U.numeric = Numeric{Float64, $itype}(C_NULL)
                 U.status = UMFPACK_ERROR_invalid_Numeric_object
                 _isnull(U.symbolic) && umfpack_symbolic!(U, q)
-                tmp = Ref{Ptr{Cvoid}}(C_NULL)
-                status = $num_r(U.colptr, U.rowval, U.nzval, U.symbolic, tmp, U.control, U.info)
+                status, numeric = _numeric(U.colptr, U.rowval, U.nzval, U.symbolic, U.control, U.info)
                 U.status = status
-                U.numeric = Numeric{Float64, $itype}(tmp[])
+                U.numeric = numeric
                 if status != UMFPACK_WARNING_singular_matrix
                     umferror(status)
                 end
@@ -855,11 +919,9 @@ for itype in UmfpackIndexTypes
                 U.numeric = Numeric{ComplexF64, $itype}(C_NULL)
                 U.status = UMFPACK_ERROR_invalid_Numeric_object
                 _isnull(U.symbolic) && umfpack_symbolic!(U, q)
-                tmp = Ref{Ptr{Cvoid}}(C_NULL)
-                status = $num_c(U.colptr, U.rowval, real(U.nzval), imag(U.nzval), U.symbolic, tmp,
-                    U.control, U.info)
+                status, numeric = _numeric(U.colptr, U.rowval, U.nzval, U.symbolic, U.control, U.info)
                 U.status = status
-                U.numeric = Numeric{ComplexF64, $itype}(tmp[])
+                U.numeric = numeric
                 if status != UMFPACK_WARNING_singular_matrix
                     umferror(status)
                 end
