@@ -2114,17 +2114,26 @@ function _cholmodkeywords(f, alg; shift::Real = 0.0, check::Bool = true,
     return (; shift, check, perm)
 end
 
-# the conversions of `Sparse(A)`
+# CHOLMOD works in single and double precision. It takes `Float16` in single precision, and,
+# as UMFPACK and SPQR do, the integers and rationals that `float` makes a `Float64`, and no
+# other eltype: a `Real` such as a dual number, `BigFloat` or a fixed-point number, or an
+# abstract eltype, is not converted. The methods name these eltypes, rather than match any
+# eltype and decide in their bodies, so that the method of another package for an eltype of
+# its own is neither ambiguous with the default here nor less specific than it, and so that
+# `float` is not called on a type that may not have it.
+const CholmodConvert = Union{Bool,Base.BitInteger,Rational{<:Base.BitInteger}}
+const CholmodReal = Union{Float64,Float32,Float16,CholmodConvert}
+const CholmodEltypes = Union{CholmodReal,Complex{<:CholmodReal}}
 for f in (:cholesky, :ldlt)
     @eval begin
-        sparse_matrixtype(::typeof($f), ::CHOLMODSolver, ::Type{<:Hermitian{Tv,SparseMatrixCSC{Tv,Ti}}}) where {Tv,Ti} =
+        sparse_matrixtype(::typeof($f), ::CHOLMODSolver, ::Type{<:Hermitian{Tv,SparseMatrixCSC{Tv,Ti}}}) where {Tv<:CholmodEltypes,Ti} =
             (T = _cholmodeltype(Tv); T === nothing ? nothing : Hermitian{T,SparseMatrixCSC{T,Ti<:ITypes ? Ti : Int}})
-        sparse_solver_default(::typeof($f), ::Type{<:Hermitian{Tv,SparseMatrixCSC{Tv,Ti}}}) where {Tv,Ti} =
+        sparse_solver_default(::typeof($f), ::Type{<:Hermitian{Tv,SparseMatrixCSC{Tv,Ti}}}) where {Tv<:CholmodEltypes,Ti} =
             _cholmodeltype(Tv) === nothing ? nothing : CHOLMODSolver()
     end
 end
-_cholmodeltype(::Type) = nothing
-_cholmodeltype(::Type{T}) where {T<:Union{Real,Complex{<:Real}}} = float(T) <: VTypes ? float(T) : float(T) === Float16 ? Float32 : float(T) === ComplexF16 ? ComplexF32 : nothing
+# the eltype of `Sparse(A)`
+_cholmodeltype(::Type{T}) where {T<:CholmodEltypes} = float(T) <: VTypes ? float(T) : float(T) === Float16 ? Float32 : float(T) === ComplexF16 ? ComplexF32 : nothing
 
 ## Rank updates
 

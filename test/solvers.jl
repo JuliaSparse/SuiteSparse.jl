@@ -278,6 +278,16 @@ end
     @test @inferred(Symmetric(sparse(Rational{Int}[4 0; 0 4])) \ Rational{Int}[1, 2]) isa Vector{Float64}
 end
 
+@testset "the defaults are for the eltypes that the solvers take, and no other" begin
+    # no method here applies to an eltype of another package, so that its method of
+    # `sparse_solver_default` for that eltype, however it spells the type of the matrix, is
+    # neither ambiguous with one here nor passed over for it, and `float` is not called on it
+    H, S = Hermitian{DualNumber,SparseMatrixCSC{DualNumber,Int}}, SparseMatrixCSC{DualNumber,Int}
+    for (f, MT) in ((cholesky, H), (ldlt, H), (qr, S), (lu, S))
+        @test parentmodule(which(SparseArrays.sparse_solver_default, Tuple{typeof(f),Type{MT}})) === SparseArrays
+    end
+end
+
 @testset "det of a Symmetric or Hermitian sparse matrix" begin
     # it takes the Cholesky factorization of a positive definite matrix and the LU of another,
     # as `\` does, instead of LinearAlgebra's Bunch-Kaufman, which reads every element; its
