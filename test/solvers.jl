@@ -206,6 +206,11 @@ end
     # a square solve agrees with the dense-right-hand-side one, which uses `lu`
     A = sparse([4.0 1 0; 1 4 1; 0 2 4])
     @test mismatch(A \ B, A \ Matrix(B); approx=true) === nothing
+    # a complex right-hand side with a real CHOLMOD factor, which solves its real and
+    # imaginary parts: an entry with only one of them is there
+    C = sparse(ComplexF64[1 2im; 0 0; 3+im 0])
+    @test mismatch(cholesky(S) \ C, D \ Matrix(C); approx=true) === nothing
+    @test mismatch(ldlt(S)' \ C[:, 2], D \ Vector(C[:, 2]); approx=true) === nothing
     end
 end
 
