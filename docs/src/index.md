@@ -193,7 +193,10 @@ function has the detail.
   SPQR moves to the end. `cholesky`, `ldlt` and `lu` take `:amd`, an approximate minimum
   degree ordering of a symmetric pattern, and `lu` and `qr` take `:colamd`, one of the
   columns of any pattern; for `lu` each also names the strategy by which UMFPACK chooses
-  its pivots. `qr` also takes SPQR's constants, such as `SPQR.ORDERING_METIS`.
+  its pivots. [`SuiteSparse.AMDOrdering()`](@ref SuiteSparse.AMDOrdering) and
+  [`SuiteSparse.COLAMDOrdering()`](@ref SuiteSparse.COLAMDOrdering) are taken as `:amd` and
+  `:colamd`. `qr` also takes SPQR's constants, such as `SPQR.ORDERING_METIS`. `lu!`,
+  `cholesky!` and `ldlt!` keep the order of the factorization, and take only `:auto`.
 - `cholesky` and `ldlt` take `perm`, a permutation to use instead of CHOLMOD's
   fill-reducing ordering, and `shift`, to factorize `A + shift*I` without forming it.
 - `lu` takes `q`, an initial column ordering, and `control`, UMFPACK's vector of settings.

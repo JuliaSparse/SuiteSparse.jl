@@ -31,9 +31,10 @@ const ORDERINGS = [ORDERING_FIXED, ORDERING_NATURAL, ORDERING_COLAMD, ORDERING_C
 # is refused, before any C call.
 function _checkordering(ordering)
     ordering isa Integer && ordering ∈ ORDERINGS && return Int32(ordering)
-    ordering === :auto && return ORDERING_DEFAULT
-    ordering === :colamd && return ORDERING_COLAMD
-    ordering === :natural && return ORDERING_FIXED
+    name = _ordering_symbol(ordering)
+    name === :auto && return ORDERING_DEFAULT
+    name === :colamd && return ORDERING_COLAMD
+    name === :natural && return ORDERING_FIXED
     _throw_ordering("SPQRSolver", qr, "`:auto`, `:colamd` or `:natural`, or one of the constants `SPQR.ORDERING_DEFAULT`, `ORDERING_FIXED`, `ORDERING_NATURAL`, `ORDERING_COLAMD`, `ORDERING_CHOLMOD`, `ORDERING_AMD`, `ORDERING_METIS`, `ORDERING_BEST` and `ORDERING_BESTAMD`", ordering)
 end
 # and the tolerance as a real number, which it converts to `Float64`
@@ -49,7 +50,7 @@ end
 
 using ..SparseArrays
 using ..SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
-import .._check_workspace_aliasing, .._throw_ordering
+import .._check_workspace_aliasing, .._throw_ordering, .._ordering_symbol
 using ..SparseArrays: throw_solver_keywords
 import ..SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default
 using ..SparseArrays: SparseSolver, SparseFactorization, SparseQ
@@ -66,7 +67,7 @@ real or complex, with the index types of `QRSparse`, and factorizes it in `Float
 `qr(A; alg = SuiteSparse.SPQR.SPQRSolver())`, or name it in a project's preference as
 `"SuiteSparse.SPQR.SPQRSolver"`. Its keywords are those of
 [`qr`](@ref SPQR.qr). As the `ordering` of `qr` it takes `:auto`, `:colamd` and `:natural`,
-and SPQR's own constants.
+`SuiteSparse.COLAMDOrdering()` as `:colamd`, and SPQR's own constants.
 
 !!! warning "Experimental"
     The interface for solvers is new in Julia 1.15 and may still change.
@@ -302,7 +303,8 @@ solve least squares or underdetermined problems with [`\\`](@ref). The function 
   as zero, which is how rank deficiency is detected. The default is
   `20 * (m + n) * eps() * maximum(norm, eachcol(A))` for an `m × n` matrix.
 - `ordering`: the fill-reducing column ordering: `:auto`, the default, for SPQR's choice,
-  `:colamd` for COLAMD, and `:natural` for none, which keeps the columns in their order.
+  `:colamd` or `SuiteSparse.COLAMDOrdering()` for COLAMD, and `:natural` for none, which
+  keeps the columns in their order.
   It may also be one of SPQR's constants: `SPQR.ORDERING_DEFAULT`, which is `:auto`,
   `ORDERING_COLAMD`, which is `:colamd`, `ORDERING_FIXED`, which is `:natural`,
   `ORDERING_NATURAL` (no fill-reducing ordering, but the singletons, the columns that need

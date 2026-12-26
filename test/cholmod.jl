@@ -709,7 +709,7 @@ end
     F = ldlt(A1pdSparse, shift=2)
     @test isa(CHOLMOD.Sparse(F), CHOLMOD.Sparse{elty, Ti})
     @test CHOLMOD.Sparse(ldlt!(copy(F), A1pd, shift=2.0)) ≈ sparse(CHOLMOD.Sparse(F)) # surprisingly, this can cause small ulp size changes so we cannot test exact equality
-    @test_throws "`CHOLMODSolver` takes the keywords `shift`, `check` and `reuse_symbolic` of `ldlt!`, not `perm`" ldlt!(F, A1pd; perm = 1:5)
+    @test_throws "`CHOLMODSolver` takes the keywords `shift`, `check`, `reuse_symbolic` and `ordering` of `ldlt!`, not `perm`" ldlt!(F, A1pd; perm = 1:5)
     # the analysis of the pattern is always reused
     @test CHOLMOD.Sparse(ldlt!(copy(F), A1pd; shift = 2.0, reuse_symbolic = true)) ≈ sparse(CHOLMOD.Sparse(F))
     @test_throws "Compute a new factorization with `ldlt`" ldlt!(F, A1pd; reuse_symbolic = false)

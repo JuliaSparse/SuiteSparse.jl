@@ -140,10 +140,16 @@ end
         @test f(A; ordering = :auto) \ b ≈ f(A; ordering = :amd) \ b ≈ f(A; ordering = :natural) \ b ≈ x
         # CHOLMOD's own ordering is AMD, and the natural one is not postordered either
         @test f(A).p == f(A; ordering = :amd).p != f(A; ordering = :natural).p == 1:n
+        # this package's own ordering object is the symbol that names it
+        @test f(A; ordering = SuiteSparse.AMDOrdering()).p == f(A).p
+        @test_throws "not SuiteSparse.COLAMDOrdering()" f(A; ordering = SuiteSparse.COLAMDOrdering())
         @test_throws "`CHOLMODSolver` takes as the `ordering` of `$f` `:auto`, `:amd` or `:natural`, not :colamd" f(A; ordering = :colamd)
         @test_throws ArgumentError f(A; ordering = nothing)
         @test_throws "`perm` is the order of the columns itself" f(A; perm = 1:n, ordering = :natural)
     end
+    # a refactorization keeps the order of the factorization, which is what `:auto` means there
+    @test cholesky!(cholesky(A), 2A; ordering = :auto) \ b ≈ x / 2
+    @test ldlt!(ldlt(A), 2A; ordering = :auto) \ b ≈ x / 2
     @test_throws "`cholesky!` of a `CHOLMOD.Factor` reuses its analysis" cholesky!(cholesky(A), A; ordering = :natural)
 
     @testset "lu" begin
@@ -152,11 +158,25 @@ end
         end
         # UMFPACK chooses its symmetric strategy for this matrix, which orders with AMD
         @test lu(A).q == lu(A; ordering = :amd).q != lu(A; ordering = :colamd).q != 1:n
+        @test lu(A; ordering = SuiteSparse.AMDOrdering()).q == lu(A; ordering = :amd).q
+        @test lu(A; ordering = SuiteSparse.COLAMDOrdering()).q == lu(A; ordering = :colamd).q
         F = lu(A; ordering = :natural)
         @test F.q == 1:n
         # the ordering is in the control of the factorization, which `lu!` reads
-        @test lu!(F, 2A; reuse_symbolic = false).q == 1:n
+        @test lu!(F, 2A; reuse_symbolic = false, ordering = :auto).q == 1:n
         @test_throws "`lu!` of an `UmfpackLU` keeps the ordering" lu!(F, A; ordering = :amd)
+        # `:amd` and `:colamd` win over a `control` that fixes the order of the columns, which
+        # would keep UMFPACK from refining COLAMD's
+        G = sparse([4.0 1 0 0 1 0; 0 4 1 0 0 1; 1 0 4 1 0 0; 0 1 0 4 1 0; 0 0 1 0 4 1; 1 0 0 1 0 4])
+        G = kron(G, G)
+        fixed = SuiteSparse.UMFPACK.get_umfpack_control(Float64, Int)
+        fixed[SuiteSparse.UMFPACK.JL_UMFPACK_FIXQ] = 1
+        for ordering in (:amd, :colamd)
+            Ff = lu(G; ordering, control = fixed)
+            @test Ff.control[SuiteSparse.UMFPACK.JL_UMFPACK_FIXQ] == 0
+            @test Ff.q == lu(G; ordering).q
+        end
+        @test fixed[SuiteSparse.UMFPACK.JL_UMFPACK_FIXQ] == 1
         # the rows are still pivoted
         C = sparse([1e-6 1 1; 1 1e-6 1; 1 1 1e-6])
         F = lu(C; ordering = :natural)
@@ -178,6 +198,7 @@ end
             @test qr(T; ordering) \ c ≈ Matrix(T) \ c
         end
         @test qr(T).pcol == qr(T; ordering = :colamd).pcol != qr(T; ordering = :natural).pcol == 1:n
+        @test qr(T; ordering = SuiteSparse.COLAMDOrdering()).pcol == qr(T; ordering = :colamd).pcol
         # SPQR's own natural ordering moves the singletons to the front, here the last column
         S = sparse([1.0 1 1 0; 1 1 0 0; 1 0 1 0; 0 0 1 3; 1 1 1 0])
         @test qr(S; ordering = :natural).pcol == 1:4 != qr(S; ordering = SuiteSparse.SPQR.ORDERING_NATURAL).pcol

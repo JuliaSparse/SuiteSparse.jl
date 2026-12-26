@@ -16,7 +16,7 @@ using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
 import .._checkconvertible
 import .._check_workspace_aliasing
-import .._throw_ordering, .._throw_order_and_ordering
+import .._throw_ordering, .._throw_order_and_ordering, .._ordering_symbol
 import SparseArrays: nnz, sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_refactorize!,
     sparse_det, sparse_logabsdet, sparse_rcond, sparse_workspace
 using SparseArrays: throw_solver_keywords
@@ -77,6 +77,7 @@ import ..LibSuiteSparse:
     UMFPACK_STRATEGY_SYMMETRIC,
     UMFPACK_ORDERING_AMD,
     UMFPACK_ORDERING_NONE,
+    UMFPACK_DEFAULT_FIXQ,
     ## Status codes
     UMFPACK_OK,
     UMFPACK_WARNING_singular_matrix,
@@ -439,7 +440,8 @@ default solver of `lu` for these matrices; pass it as
 `lu(A; alg = SuiteSparse.UMFPACK.UMFPACKSolver())`, or name it in a project's preference
 as `"SuiteSparse.UMFPACK.UMFPACKSolver"`. Its keywords are those of
 [`lu`](@ref UMFPACK.lu) and [`lu!`](@ref UMFPACK.lu!). As the `ordering` of `lu` it takes
-`:auto`, `:amd`, `:colamd` and `:natural`.
+`:auto`, `:amd`, `:colamd` and `:natural`, and `SuiteSparse.AMDOrdering()` and
+`SuiteSparse.COLAMDOrdering()` as `:amd` and `:colamd`.
 
 !!! warning "Experimental"
     The interface for solvers is new in Julia 1.15 and may still change.
@@ -486,10 +488,12 @@ differ from `q`.
   matrix without singletons that has a pivot in every column, and `F.p` need not be
   `1:size(A, 1)`.
 
-An `ordering` other than `:auto` sets the strategy, the ordering and whether the order is
-fixed in the `control` of the factorization, which is a copy of the one given, so that
-[`lu!`](@ref) keeps it. Any other value throws an `ArgumentError`, and so does an
-`ordering` other than `:auto` together with `q`.
+`SuiteSparse.AMDOrdering()` and `SuiteSparse.COLAMDOrdering()` are taken as `:amd` and
+`:colamd`. An `ordering` other than `:auto` sets the ordering and whether the order is
+fixed, and `:amd` and `:colamd` the strategy too, in the `control` of the factorization,
+over what a given `control` says; that is a copy of the one given, so that [`lu!`](@ref)
+keeps it. Any other value throws an `ArgumentError`, and so does an `ordering` other than
+`:auto` together with `q`.
 
 Any other keyword throws an `ArgumentError`.
 
@@ -567,7 +571,7 @@ function sparse_factorize(f::typeof(lu), alg::UMFPACKSolver, S::SparseMatrixCSC{
                           allowsingular::Bool = false, q = nothing, control = get_umfpack_control(Tv, Ti),
                           ordering = :auto, kws...) where {Tv<:UMFVTypes,Ti<:UMFITypes}
     isempty(kws) || throw_solver_keywords(f, alg, kws, (:check, :allowsingular, :q, :control, :ordering))
-    _checkordering(ordering, q)
+    ordering = _checkordering(ordering, q)
     res = UmfpackLU(S; control)
     _setordering!(res.control, ordering)
     umfpack_numeric!(res; q)
@@ -575,27 +579,33 @@ function sparse_factorize(f::typeof(lu), alg::UMFPACKSolver, S::SparseMatrixCSC{
     return res
 end
 # The keyword `ordering` of `lu` is one of the symbols that the solvers of SparseArrays share,
-# and is not given together with `q`, which is the order itself.
+# which this returns, or this package's own ordering that one of them names, and is not given
+# together with `q`, which is the order itself.
 function _checkordering(ordering, q)
-    ordering === :auto && return nothing
-    (ordering === :amd || ordering === :colamd || ordering === :natural) ||
+    name = _ordering_symbol(ordering)
+    name === :auto && return :auto
+    (name === :amd || name === :colamd || name === :natural) ||
         _throw_ordering("UMFPACKSolver", lu, "`:auto`, `:amd`, `:colamd` or `:natural`", ordering)
     q === nothing || _throw_order_and_ordering(:q)
-    return nothing
+    return name
 end
 # Write the settings that `ordering` stands for to the `control` of a factorization, which is
 # its own copy; `:auto` leaves them as they are. UMFPACK orders with AMD in its symmetric
 # strategy only and with COLAMD in its unsymmetric one only, so that `:amd` and `:colamd`
 # each name the strategy, and the strategy chooses the pivots too. Without an ordering
 # UMFPACK still reorders the columns within each of its frontal matrices during the
-# factorization, in the unsymmetric strategy, unless told that their order is fixed.
-function _setordering!(control::Vector{Float64}, ordering)
+# factorization, in the unsymmetric strategy, unless told that their order is fixed. Whether
+# it is fixed is the strategy's to say for `:amd` and `:colamd`, which is UMFPACK's default:
+# a `control` that fixes the order would keep COLAMD's order from being refined.
+function _setordering!(control::Vector{Float64}, ordering::Symbol)
     if ordering === :amd
         control[JL_UMFPACK_STRATEGY] = UMFPACK_STRATEGY_SYMMETRIC
         control[JL_UMFPACK_ORDERING] = UMFPACK_ORDERING_AMD
+        control[JL_UMFPACK_FIXQ] = UMFPACK_DEFAULT_FIXQ
     elseif ordering === :colamd
         control[JL_UMFPACK_STRATEGY] = UMFPACK_STRATEGY_UNSYMMETRIC
         control[JL_UMFPACK_ORDERING] = UMFPACK_ORDERING_AMD
+        control[JL_UMFPACK_FIXQ] = UMFPACK_DEFAULT_FIXQ
     elseif ordering === :natural
         control[JL_UMFPACK_ORDERING] = UMFPACK_ORDERING_NONE
         control[JL_UMFPACK_FIXQ] = 1
@@ -615,7 +625,7 @@ sparse_solver_default(::typeof(lu),
     ::Type{<:SparseMatrixCSC{<:Union{UMFRealTypes,Complex{<:UMFRealTypes}},<:UMFITypes}}) = UMFPACKSolver()
 
 """
-    lu!(F::UmfpackLU, A::AbstractSparseMatrixCSC; check=true, allowsingular=false, reuse_symbolic=true, q=nothing) -> F::UmfpackLU
+    lu!(F::UmfpackLU, A::AbstractSparseMatrixCSC; check=true, allowsingular=false, reuse_symbolic=true, q=nothing, ordering=:auto) -> F::UmfpackLU
 
 Compute the LU factorization of a sparse matrix `A`, reusing the symbolic
 factorization of an already existing LU factorization stored in `F`.
@@ -632,9 +642,9 @@ matrix is a success, as for [`lu`](@ref).
 `q` is the initial ordering of the columns, as for [`lu`](@ref). A given `q` computes the
 symbolic factorization anew, whatever `reuse_symbolic` is.
 
-Any other keyword throws an `ArgumentError`, `ordering` among them: a symbolic
-factorization computed anew takes the ordering that [`lu`](@ref) computed `F` with, from
-`F.control`.
+`ordering` is `:auto`, which keeps the ordering of `F`: a symbolic factorization computed
+anew takes the ordering that [`lu`](@ref) computed `F` with, from `F.control`. Any other
+`ordering` and any other keyword throw an `ArgumentError`.
 
 See also [`lu`](@ref)
 
@@ -666,9 +676,9 @@ julia> F \\ ones(2)
 LinearAlgebra.lu!(::UmfpackLU, ::AbstractSparseMatrixCSC)
 # documents the method of SparseArrays, which calls the one below
 function sparse_refactorize!(::typeof(lu), F::UmfpackLU{Tv, Ti}, S::AbstractSparseMatrixCSC;
-  check::Bool=true, allowsingular::Bool=false, reuse_symbolic::Bool=true, q=nothing, kws...) where {Tv, Ti}
-    haskey(kws, :ordering) && throw(ArgumentError("`lu!` of an `UmfpackLU` keeps the ordering that `lu` computed it with, which is in its `control`, so it takes no `ordering`. Pass the order of the columns as `q`, or compute a new factorization with `lu`."))
-    isempty(kws) || throw_solver_keywords(lu!, UMFPACKSolver(), kws, (:check, :allowsingular, :reuse_symbolic, :q))
+  check::Bool=true, allowsingular::Bool=false, reuse_symbolic::Bool=true, q=nothing, ordering=:auto, kws...) where {Tv, Ti}
+    isempty(kws) || throw_solver_keywords(lu!, UMFPACKSolver(), kws, (:check, :allowsingular, :reuse_symbolic, :q, :ordering))
+    ordering === :auto || throw(ArgumentError(lazy"`lu!` of an `UmfpackLU` keeps the ordering that `lu` computed it with, which is in its `control`, so it takes no `ordering` but `:auto`, not $(repr(ordering)). Pass the order of the columns as `q`, or compute a new factorization with `lu`."))
     zerobased = getcolptr(S)[1] == 0
     if max(size(S)..., length(getnzval(S))) >= typemax(Ti)
         throw(ArgumentError(lazy"matrix of size $(size(S)) with $(length(getnzval(S))) stored entries does not fit the $Ti indices of $(typeof(F)); use lu(S) instead"))

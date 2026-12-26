@@ -44,7 +44,7 @@ The approximate minimum degree ordering AMD of SuiteSparse, a `SparseArrays.Symm
 it orders the pattern of `B + Bᵀ` for a square pattern `B`, and predicts the fill of the
 Cholesky factor. It is the default symmetric ordering of the solvers written in Julia, which
 take it as their keyword `ordering`; `SparseArrays.sparselu` takes it for `ordering = :amd`
-and `:auto`.
+and `:auto`. CHOLMOD and UMFPACK order with their own AMD, and take it as `ordering = :amd`.
 """
 struct AMDOrdering <: SymmetricOrdering end
 
@@ -55,12 +55,20 @@ The column approximate minimum degree ordering COLAMD of SuiteSparse, a
 `SparseArrays.ColumnOrdering`: it orders the columns of a square or rectangular pattern for a
 factorization that pivots on rows freely. It is the default column ordering of the solvers
 written in Julia, which take it as their keyword `ordering`; `SparseArrays.sparselu` takes
-it for `ordering = :colamd` and `:auto`.
+it for `ordering = :colamd` and `:auto`. UMFPACK and SPQR order with their own COLAMD, and
+take it as `ordering = :colamd`.
 """
 struct COLAMDOrdering <: ColumnOrdering end
 
 default_ordering(::Type{SymmetricOrdering}) = AMDOrdering()
 default_ordering(::Type{ColumnOrdering}) = COLAMDOrdering()
+
+# CHOLMOD, UMFPACK and SPQR order with their own AMD and COLAMD, so that as the keyword
+# `ordering` of their factorizations each of these objects is the symbol that names it for
+# the solvers of SparseArrays. Any other value is the solver's to take or to refuse.
+_ordering_symbol(::AMDOrdering) = :amd
+_ordering_symbol(::COLAMDOrdering) = :colamd
+_ordering_symbol(ordering) = ordering
 
 # the pattern of a block of `n` columns, zero-based, in place, and its number of entries
 function _zerobased!(colptr::Vector{Int}, rowval::Vector{Int}, n::Int)
