@@ -444,4 +444,24 @@ end
     end
 end
 
+# SparseArrays tests in `SolverInterfaceTests.jl` what its interface asks of a solver, and of
+# one that is a default, on matrices of its own: Julia ships the file with the tests of
+# SparseArrays. A Julia whose SparseArrays does not have it yet records one broken test.
+const interface_tests = joinpath(pkgdir(SparseArrays), "test", "SolverInterfaceTests.jl")
+isfile(interface_tests) && !isdefined(Main, :SolverInterfaceTests) && Base.include(Main, interface_tests)
+@testset "the solver interface of SparseArrays" begin
+    if isfile(interface_tests)
+        test_solver = Main.SolverInterfaceTests.test_solver
+        umfpack, cholmod, spqr = SuiteSparse.UMFPACK.UMFPACKSolver(), SuiteSparse.CHOLMOD.CHOLMODSolver(), SuiteSparse.SPQR.SPQRSolver()
+        # an eltype that each library works in, one that it converts, and one that CHOLMOD and
+        # SPQR keep for the factorization, with both index types
+        cases = @static COMPREHENSIVE ? ((Float64, Int), (ComplexF64, Int32), (Int, Int), (Float32, Int)) : ((Float64, Int),)
+        for (eltype, indtype) in cases, (alg, f) in ((umfpack, lu), (cholmod, cholesky), (cholmod, ldlt), (spqr, qr))
+            test_solver(alg, f; eltype, indtype, default = true)
+        end
+    else
+        @test_skip isfile(interface_tests)
+    end
+end
+
 end # module
