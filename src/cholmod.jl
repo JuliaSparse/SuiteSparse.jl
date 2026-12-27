@@ -24,9 +24,10 @@ import LinearAlgebra: (\), AdjointFactorization, TransposeFactorization,
 using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval
 import ..SparseSolveRHS
+import ..SPARSEARRAYS_HAS_HOOKS
 using SparseArrays: throw_solver_keywords
 import SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_ldiv,
-    sparse_refactorize!, sparse_logabsdet, sparse_det, sparse_rcond, sparse_workspace,
+    sparse_refactorize!, sparse_workspace,
     sparse_lowrankupdate!, sparse_lowrankdowndate!
 using SparseArrays: SparseSolver, SparseFactorization
 """
@@ -2577,7 +2578,7 @@ function diag(F::Factor{Tv, Ti}) where {Tv, Ti}
     res
 end
 
-function sparse_logabsdet(F::Factor{Tv}) where Tv<:VTypes
+function LinearAlgebra.logabsdet(F::Factor{Tv}) where Tv<:VTypes
     f = unsafe_load(pointer(F))
     res = zero(real(Tv))
     sgn = one(real(Tv))
@@ -2594,8 +2595,8 @@ function sparse_logabsdet(F::Factor{Tv}) where Tv<:VTypes
     return res, Tv(sgn)
 end
 
-function sparse_det(F::Factor{Tv}) where Tv
-    d, s = sparse_logabsdet(F)
+function LinearAlgebra.det(F::Factor{Tv}) where Tv
+    d, s = logabsdet(F)
     # the sign is real; a complex one would turn an overflowing det into Inf + NaN*im
     return Tv(real(s) * exp(d))
 end
@@ -2635,7 +2636,14 @@ julia> SuiteSparse.CHOLMOD.rcond(cholesky(sparse(Diagonal([1.0, 0.0])); check=fa
 ```
 """
 rcond
-sparse_rcond(F::Factor) = rcond(F)
+SparseArrays.rcond(F::Factor) = rcond(F)
+
+# for a SparseArrays that calls its hooks for `F'` and `transpose(F)`
+if SPARSEARRAYS_HAS_HOOKS
+    SparseArrays.sparse_logabsdet(F::Factor) = logabsdet(F)
+    SparseArrays.sparse_det(F::Factor) = det(F)
+    SparseArrays.sparse_rcond(F::Factor) = rcond(F)
+end
 
 function issuccess(F::Factor)
     s = unsafe_load(pointer(F))

@@ -16,8 +16,9 @@ using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
 import .._checkconvertible
 import .._check_workspace_aliasing
+import ..SPARSEARRAYS_HAS_HOOKS
 import SparseArrays: nnz, sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_refactorize!,
-    sparse_det, sparse_logabsdet, sparse_rcond, sparse_workspace
+    sparse_workspace
 using SparseArrays: throw_solver_keywords
 using SparseArrays: SparseFactorization
 using SparseArrays: SparseSolver
@@ -897,7 +898,7 @@ for itype in UmfpackIndexTypes
                 C_NULL, lu.numeric, lu.control, workspace.info, workspace.Wi, workspace.W)
             return x
         end
-        function sparse_det(lu::UmfpackLU{Float64,$itype})
+        function LinearAlgebra.det(lu::UmfpackLU{Float64,$itype})
             checksquare(lu)
             mx = Ref{Float64}(zero(Float64))
             _ensure_numeric!(lu)
@@ -905,7 +906,7 @@ for itype in UmfpackIndexTypes
             mx[]
         end
 
-        function sparse_det(lu::UmfpackLU{ComplexF64,$itype})
+        function LinearAlgebra.det(lu::UmfpackLU{ComplexF64,$itype})
             mx = Ref{Float64}(zero(Float64))
             mz = Ref{Float64}(zero(Float64))
             checksquare(lu)
@@ -913,7 +914,7 @@ for itype in UmfpackIndexTypes
             _det_status($det_z(mx, mz, C_NULL, lu.numeric, C_NULL))
             complex(mx[], mz[])
         end
-        function sparse_logabsdet(F::UmfpackLU{T, $itype}) where {T<:Union{Float64,ComplexF64}} # return log(abs(det)) and sign(det)
+        function LinearAlgebra.logabsdet(F::UmfpackLU{T, $itype}) where {T<:Union{Float64,ComplexF64}} # return log(abs(det)) and sign(det)
             n = checksquare(F)
             _ensure_numeric!(F)
             issuccess(F) || return log(zero(real(T))), zero(T)
@@ -1188,7 +1189,14 @@ function rcond(F::UmfpackLU)
     _ensure_numeric!(F)
     return F.info[JL_UMFPACK_RCOND]
 end
-sparse_rcond(F::UmfpackLU) = rcond(F)
+SparseArrays.rcond(F::UmfpackLU) = rcond(F)
+
+# for a SparseArrays that calls its hooks for `F'` and `transpose(F)`
+if SPARSEARRAYS_HAS_HOOKS
+    SparseArrays.sparse_logabsdet(F::UmfpackLU) = logabsdet(F)
+    SparseArrays.sparse_det(F::UmfpackLU) = det(F)
+    SparseArrays.sparse_rcond(F::UmfpackLU) = rcond(F)
+end
 
 ### Solve with Factorization
 
