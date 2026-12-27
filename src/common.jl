@@ -18,6 +18,22 @@ decrement(A::AbstractArray) = let y = Array(A)
     y .= y .- oneunit(eltype(A))
 end
 
+# Whether the SparseArrays that is loaded asks a factorization for its determinant, its rank
+# and its estimate of the reciprocal condition number through the hooks `sparse_logabsdet`,
+# `sparse_det`, `sparse_rank` and `sparse_rcond`. A factorization defines `logabsdet`, `det`,
+# `rank` and `SparseArrays.rcond` for itself instead, and for a SparseArrays with the hooks
+# each solver forwards them to these. This, and the methods that it guards, go once Julia
+# ships a SparseArrays without the hooks.
+const SPARSEARRAYS_HAS_HOOKS = isdefined(SparseArrays, :sparse_logabsdet) &&
+    SparseArrays.sparse_logabsdet !== LinearAlgebra.logabsdet
+
+# Whether the SparseArrays that is loaded asks for the default solvers by tier: the solver of
+# the package that defines the eltype of a matrix first, `sparse_solver_default(f, MT)`, and
+# then that of this package, `sparse_solver_default(f)`, for every matrix that it takes. For
+# one that asks only by the type of the matrix, each solver defines the method of that form
+# instead. This, and those methods, go once Julia ships a SparseArrays with the tiers.
+const SPARSEARRAYS_HAS_TIERS = hasmethod(SparseArrays.sparse_solver_default, Tuple{Any})
+
 # dense operands of the solvers, which copy an adjoint or transpose
 const StridedVecOrMatMaybeAdjOrTrans{Tv} = Union{StridedVecOrMat{Tv}, AdjOrTrans{Tv,<:StridedVecOrMat}}
 

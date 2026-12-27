@@ -44,11 +44,12 @@ end
 using ..SparseArrays
 using ..SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
 import .._check_workspace_aliasing
+import ..SPARSEARRAYS_HAS_HOOKS
+import ..SPARSEARRAYS_HAS_TIERS
 using ..SparseArrays: throw_solver_keywords
 import ..SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default
 using ..SparseArrays: SparseSolver, SparseFactorization, SparseQ
-import ..SparseArrays: sparse_ldiv!, sparse_rank, sparse_workspace, sparse_qmul!, sparse_rmulq!,
-    sparse_qdet
+import ..SparseArrays: sparse_ldiv!, sparse_workspace, sparse_qmul!, sparse_rmulq!, sparse_qdet
 """
     SPQR.SPQRSolver()
 
@@ -65,6 +66,11 @@ real or complex, with the index types of `QRSparse`, and factorizes it in `Float
     The interface for solvers is new in Julia 1.15 and may still change.
 """
 struct SPQRSolver <: SparseSolver end
+# the version of SparseArrays' interface for solvers that the solver is written for
+import ..SOLVER_INTERFACE, ..SPARSEARRAYS_STATES_INTERFACE
+@static if SPARSEARRAYS_STATES_INTERFACE
+    SparseArrays.sparse_solver_interface(::SPQRSolver) = SOLVER_INTERFACE
+end
 using ..CHOLMOD
 using ..CHOLMOD: change_stype!, free!
 
@@ -424,8 +430,12 @@ sparse_matrixtype(::typeof(qr), ::SPQRSolver, ::Type{<:SparseMatrixCSC{<:Complex
     SparseMatrixCSC{ComplexF64,Ti}
 # the default for exactly the matrices that SPQR takes, which leaves any other, such as one of
 # `BigFloat`, to LinearAlgebra's generic QR factorization
-sparse_solver_default(f::typeof(qr), ::Type{MT}) where {MT<:SparseMatrixCSC} =
-    sparse_matrixtype(f, SPQRSolver(), MT) === nothing ? nothing : SPQRSolver()
+@static if SPARSEARRAYS_HAS_TIERS
+    sparse_solver_default(::typeof(qr)) = SPQRSolver()
+else
+    sparse_solver_default(f::typeof(qr), ::Type{MT}) where {MT<:SparseMatrixCSC} =
+        sparse_matrixtype(f, SPQRSolver(), MT) === nothing ? nothing : SPQRSolver()
+end
 
 
 # Q is the product of the reflectors I - τ[l] * h_l * h_l', the columns h_l of `factors`.
@@ -574,9 +584,15 @@ function Base.show(io::IO, mime::MIME{Symbol("text/plain")}, F::QRSparse)
     show(io, mime, F.pcol)
 end
 
-# the numerical rank of the matrix that `F` factorizes, for the `tol` given to `qr`, which
-# SparseArrays' `rank` of `F`, `F'` and `transpose(F)` returns
-sparse_rank(F::QRSparse) = reduce(max, view(getrowval(F.R), 1:nnz(F.R)), init = eltype(getrowval(F.R))(0))
+# the numerical rank of the matrix that `F` factorizes, for the `tol` given to `qr`, from
+# which SparseArrays gives that of `F'` and `transpose(F)`
+LinearAlgebra.rank(F::QRSparse) =
+    Int(reduce(max, view(getrowval(F.R), 1:nnz(F.R)), init = eltype(getrowval(F.R))(0)))
+
+# for a SparseArrays that calls its hook for `F'` and `transpose(F)`
+if SPARSEARRAYS_HAS_HOOKS
+    SparseArrays.sparse_rank(F::QRSparse) = rank(F)
+end
 
 
 # With a real lhs and complex rhs with the same precision, we can reinterpret
@@ -709,7 +725,7 @@ function _ldiv_qr!(X::StridedVecOrMat{T}, F::QRSparse{T}, B::StridedVecOrMat{T},
         throw(DimensionMismatch("size(X) = $(size(X)) but size(B) = $(size(B))"))
     end
 
-    rnk = sparse_rank(F)
+    rnk = rank(F)
     m = size(F, 1)
     n = size(F, 2)
 
@@ -813,7 +829,7 @@ function _ldiv_qr!(X::StridedVecOrMat{T}, Fadj::AdjointQRSparse{T}, B::StridedVe
         throw(DimensionMismatch("size(X) = $(size(X)) but size(B) = $(size(B))"))
     end
 
-    rnk = sparse_rank(F)
+    rnk = rank(F)
 
     # With A[prow, pcol] == Q*R we have A' == Pcol*R'*Q'*Prow, so x = Prow'*Q*(R' \ Pcol'*b)
     W = _get_ldiv_workspace(workspace, F, B)
