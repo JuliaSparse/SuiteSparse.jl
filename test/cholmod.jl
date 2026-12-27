@@ -1355,8 +1355,9 @@ end
     @test transpose(Bc) * (F \ bc) ≈ bc
     @test Bc * ldiv!(transpose(F), copy(bc)) ≈ bc
     C = fixture(Complex{Tv}, 10, 10); C = C + transpose(C)
-    for S in (Symmetric(C), (@static COMPREHENSIVE ? (Symmetric(view(C, 1:8, 1:8)),) : ())...), f in (cholesky, (@static COMPREHENSIVE ? (ldlt,) : ())...)
-        @test_throws "Hermitian" f(S)
+    # `ldlt` of a complex symmetric matrix is SparseArrays' own, which CHOLMOD does not compute
+    for S in (Symmetric(C), (@static COMPREHENSIVE ? (Symmetric(view(C, 1:8, 1:8)),) : ())...)
+        @test_throws "Hermitian" cholesky(S)
     end
 end
 

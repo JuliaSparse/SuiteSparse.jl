@@ -316,9 +316,9 @@ solve least squares or underdetermined problems with [`\\`](@ref). The function 
     computed in double precision and needs temporary storage for the double-precision
     copies of `A` and of the factors; integers and rationals return a `Float64` or
     `ComplexF64` factorization. SPQR takes no other matrix, such as one of `BigFloat` or
-    one with an index type other than `Int32` or `Int64`: `SparseArrays.DenseSolver`
-    factorizes a dense copy of it, without these keywords, and `qr` returns a
-    factorization of LinearAlgebra.
+    one with an index type other than `Int32` or `Int64`: a solver of SparseArrays
+    factorizes it, with the keywords that it takes and not these, and `qr` returns that
+    solver's factorization.
 
 # Examples
 ```jldoctest
