@@ -48,7 +48,9 @@ choice. Two of its results are specific to these solvers:
   positive definite does not pivot, so it can lose accuracy on a matrix with small diagonal
   entries even when that matrix is well conditioned; `lu(A)` and `A \ b` pivot.
 * `qr(A) \ b` of a wide `A` returns a basic solution, with the free variables zero, where
-  `A \ b` returns the minimum-norm solution, through `lq`.
+  `A \ b` returns the minimum-norm solution, through `lq`. `qr(A)' \ b` is the least-squares
+  solution of `A' * x = b`, which each solve computes with a second factorization, of the
+  rows of `R`; `qr(copy(A')) \ b` factorizes once.
 
 ```jldoctest
 julia> factorize(sparse([4.0 1 0; 1 4 1; 0 1 4])) isa SuiteSparse.CHOLMOD.Factor
@@ -141,11 +143,17 @@ triangle, or a matrix that is itself Hermitian: symmetric, if it is real. Any ot
 throws an `ArgumentError`, a complex symmetric one that is not Hermitian among them.
 
 A failed factorization throws a `PosDefException` (`cholesky`), a `ZeroPivotException`
-(`ldlt`) or a `SingularException` (`lu`). With `check = false` it returns anyway, and
-`issuccess(F)` tells whether it can be used. `lu` and `lu!` also take `allowsingular`, as
-dense `lu` does: with `allowsingular = true` a singular matrix is not a failure, and
-`issuccess(F; allowsingular = true)` is `true` for it. Its `det` is zero, and a solve with it
-throws a `SingularException`.
+(`ldlt`) or a `SingularException` (`lu`). The field `info` of the first two, which their
+messages do not show, is the row and column of `A` whose pivot failed: `F.p[k]` where the
+`k`-th pivot of the factorization failed. With `check = false` it returns anyway, and
+`issuccess(F)` tells whether it can be used. A solve with a failed `cholesky` or `ldlt`
+factorization throws that exception, and so do `det`, `logdet` and `logabsdet` of it: these
+factorizations do not pivot, so that one fails for a matrix that is not singular too, such
+as `[0 1; 1 0]`, and what it computed before it failed is not the determinant. `lu` and
+`lu!` also take `allowsingular`, as dense `lu` does: with `allowsingular = true` a singular
+matrix is not a failure, and `issuccess(F; allowsingular = true)` is `true` for it. `lu`
+pivots, so the `det` of a failed factorization is zero, and a solve with it throws a
+`SingularException`.
 
 A keyword that a solver does not take throws an `ArgumentError` that names the ones it takes.
 

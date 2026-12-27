@@ -762,11 +762,13 @@ end
 """
     (\\)(F::AdjointFactorization{<:Any,<:QRSparse}, B::StridedVecOrMat)
 
-Solve the underdetermined system ``A^*x=b`` when `F` is the sparse QR factorization of the
-tall matrix ``A``, i.e. `F = qr(A)` with `size(A, 1) >= size(A, 2)`. The minimum-norm
-solution is returned, as dense `\\` does; when ``A`` is rank deficient and the system has
-no solution, it is the minimum-norm least-squares solution. Overdetermined systems are not
-supported here as they would require a factorization of ``A^*`` rather than of ``A``.
+Solve ``A^*x=b`` when `F` is the sparse QR factorization of ``A``. For a tall ``A``, i.e.
+`F = qr(A)` with `size(A, 1) >= size(A, 2)`, the system is underdetermined and the
+minimum-norm solution is returned, as dense `\\` does. For a wide ``A`` it is
+overdetermined and the least-squares solution is returned. When ``A`` is rank deficient,
+it is the minimum-norm least-squares solution for both. A solve with a wide or a rank
+deficient ``A`` needs an orthogonal factorization of the rows of `F.R`, the `qr` of their
+adjoint, which each call computes: factorize ``A^*`` itself to solve repeatedly.
 
 # Examples
 ```jldoctest
@@ -798,11 +800,6 @@ function _ldiv_qr!(X::StridedVecOrMat{T}, Fadj::AdjointQRSparse{T}, B::StridedVe
     _check_workspace_aliasing(workspace, B)
     F = parent(Fadj)
     m, n = size(F)
-    # Solving A'x = b for a wide A would be an overdetermined problem requiring a
-    # least-squares solve with R', which the triangular solve below cannot provide
-    if m < n
-        throw(DimensionMismatch("overdetermined systems are not supported"))
-    end
     if n != size(B, 1)
         throw(DimensionMismatch("size(Fadj) = $(size(Fadj)) but size(B) = $(size(B))"))
     end
@@ -827,7 +824,7 @@ function _ldiv_qr!(X::StridedVecOrMat{T}, Fadj::AdjointQRSparse{T}, B::StridedVe
 
     W_rnk = @view(W[Base.OneTo(rnk), :])
     if 0 < rnk < n
-        # A is rank deficient, so Pcol'*B need not lie in the range of R', and a
+        # A is rank deficient or wide, so Pcol'*B need not lie in the range of R', and a
         # triangular solve with the leading block would drop the equations past the
         # rank. The leading rnk rows of R have full row rank, so R[1:rnk, :]'*W = Pcol'*B
         # has a unique least-squares solution, which their QR factorization gives.
@@ -847,9 +844,9 @@ function _ldiv_qr!(X::StridedVecOrMat{T}, Fadj::AdjointQRSparse{T}, B::StridedVe
         end
     end
 
-    # Multiply by Q and undo the row permutation, i.e. X[prow] = Q*W. W has
-    # exactly m rows, which is what Q acts on.
-    sparse_qmul!(W, F, identity)
+    # Multiply by Q and undo the row permutation, i.e. X[prow] = Q*W. Q acts on m
+    # rows, which are all of W unless A is wide.
+    sparse_qmul!(@view(W[Base.OneTo(m), :]), F, identity)
     for j in axes(W, 2)
         for i in 1:m
             X[i, j] = W[F.rpivinv[i], j]

@@ -1190,7 +1190,7 @@ end
 
 @testset "failed column in PosDefException and ZeroPivotException, Ti = $Ti2" for Ti2 in (@static COMPREHENSIVE ? itypes : core_itypes)
     for T in (@static COMPREHENSIVE ? eachonce(Ti2, (ComplexF32, Tv)) : (Tv,))
-        # CHOLMOD's 0-based failed column is reported 1-based, as dense `cholesky` does
+        # the exception names the row and column of the matrix whose pivot failed
         A = SparseMatrixCSC{T,Ti2}(sparse(Diagonal(T[1, 1, -1])))
         @test_throws PosDefException(3) cholesky(A; perm=1:3)
         F = cholesky(A; perm=1:3, check=false)
@@ -1203,7 +1203,24 @@ end
         G = ldlt(Z; perm=1:3, check=false)
         @test_throws ZeroPivotException(2) ldlt!(G, Z)
         @test_throws ZeroPivotException(2) G \ ones(T, 3)
+        # a failed factorization has no determinant: that of `A` is -1, not zero
+        @test_throws PosDefException(3) det(F)
+        @test_throws PosDefException(3) logabsdet(F')
+        @test_throws ZeroPivotException(2) logdet(G)
+        # which is not its position in another order: here the fourth and the second pivot
+        Z = SparseMatrixCSC{T,Ti2}(T[1 0 0 0; 0 2 1 0; 0 1 0.5 0; 0 0 0 3])
+        @test_throws ZeroPivotException(2) ldlt(Z; perm=[4, 1, 3, 2])
+        @test_throws ZeroPivotException(2) ldlt(Z; perm=[4, 1, 3, 2], check=false) \ ones(T, 4)
+        @test_throws PosDefException(1) cholesky(Z - I; perm=[4, 1, 3, 2])
     end
+    # a supernodal factorization reports the column itself, not the first of its supernode
+    S = SparseMatrixCSC{Tv,Ti2}(fill(Tv(1), 8, 8) + 8I)
+    S[6, 6] = -1
+    F = CHOLMOD.@cholmod_param supernodal = 2 begin
+        cholesky(S; perm=8:-1:1, check=false)
+    end
+    @test unsafe_load(pointer(F)).is_super != 0
+    @test_throws PosDefException(6) F \ ones(Tv, 8)
 end
 
 @testset "cholesky! and ldlt! reject a non-Hermitian matrix, Ti = $Ti2" for Ti2 in (@static COMPREHENSIVE ? itypes : core_itypes)
@@ -1262,9 +1279,9 @@ end
     F = cholesky(SparseMatrixCSC{Tv,Ti2}(sparse(Diagonal(Tv[4, 4, 4]))))
     @test_throws ZeroPivotException CHOLMOD.lowrankdowndate(F, v)
     @test issuccess(F)
-    @test_throws ZeroPivotException CHOLMOD.lowrankdowndate!(F, v)
+    @test_throws ZeroPivotException(3) CHOLMOD.lowrankdowndate!(F, v)
     @test !issuccess(F)
-    @test_throws ZeroPivotException F \ Tv[1, 2, 3]
+    @test_throws ZeroPivotException(3) F \ Tv[1, 2, 3]
 end
 
 @static if COMPREHENSIVE
