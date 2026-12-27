@@ -317,7 +317,8 @@ solve least squares or underdetermined problems with [`\\`](@ref). The function 
     copies of `A` and of the factors; integers and rationals return a `Float64` or
     `ComplexF64` factorization. SPQR takes no other matrix, such as one of `BigFloat` or
     one with an index type other than `Int32` or `Int64`: a solver of SparseArrays
-    factorizes it, without these keywords, and `qr` returns that solver's factorization.
+    factorizes it, with the keywords that it takes and not these, and `qr` returns that
+    solver's factorization.
 
 # Examples
 ```jldoctest

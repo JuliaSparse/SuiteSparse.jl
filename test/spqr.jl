@@ -378,10 +378,13 @@ end
     @test F \ b ≈ A \ b ≈ Matrix(A) \ b
     W = copy(A')
     @test lq(W) \ b[1:2] ≈ W \ b[1:2] ≈ Matrix(W) \ b[1:2]
+    # nor one with indices that SPQR has no entry point for. Its rank is right where the
+    # solver that takes it reveals one, and an `ArgumentError` where none does.
     A16 = SparseMatrixCSC{Float64,Int16}(A)
     F = qr(A16)
     @test !(F isa SPQR.QRSparse)
     @test F \ Float64.(b) ≈ Matrix(A16) \ Float64.(b)
+    @test try rank(A16) == 2 catch e; e isa ArgumentError end
     # nor one of a `Real` that does not convert to `Float64`: the solution carries the
     # derivative with respect to the first entry of the right-hand side, the first column of
     # the inverse, which a factorization rounded to `Float64` loses
@@ -390,8 +393,10 @@ end
     @test eltype(F) === DualNumber
     @test [v.v for v in y] ≈ [0, 0.5] atol = 1e-12
     @test [v.d for v in y] ≈ [-2, 1.5]
-    # nor one of an abstract eltype, which LinearAlgebra's method factorizes as a dense copy
-    @test qr(SparseMatrixCSC{Real}(A)) isa QR{BigFloat}
+    # nor one of an abstract eltype, which is factorized in the eltype of its entries
+    F = qr(SparseMatrixCSC{Real}(A))
+    @test !(F isa SPQR.QRSparse)
+    @test F \ b ≈ Matrix(A) \ b
 end
 
 @testset "propertynames of QRSparse" begin
