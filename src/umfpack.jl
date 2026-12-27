@@ -571,21 +571,21 @@ function sparse_factorize(f::typeof(lu), alg::UMFPACKSolver, S::SparseMatrixCSC{
                           allowsingular::Bool = false, q = nothing, control = get_umfpack_control(Tv, Ti),
                           ordering = :auto, kws...) where {Tv<:UMFVTypes,Ti<:UMFITypes}
     isempty(kws) || throw_solver_keywords(f, alg, kws, (:check, :allowsingular, :q, :control, :ordering))
-    ordering = _checkordering(ordering, q)
+    ordering = _checkordering(f, ordering, q)
     res = UmfpackLU(S; control)
     _setordering!(res.control, ordering)
     umfpack_numeric!(res; q)
     check && _checksuccess(res, allowsingular)
     return res
 end
-# The keyword `ordering` of `lu` is one of the symbols that the solvers of SparseArrays share,
-# which this returns, or this package's own ordering that one of them names, and is not given
-# together with `q`, which is the order itself.
-function _checkordering(ordering, q)
+# The keyword `ordering` of `f`, which is `lu` or `lu!`, is one of the symbols that the solvers
+# of SparseArrays share, which this returns, or this package's own ordering that one of them
+# names, and is not given together with `q`, which is the order itself.
+function _checkordering(f, ordering, q)
     name = _ordering_symbol(ordering)
     name === :auto && return :auto
     (name === :amd || name === :colamd || name === :natural) ||
-        _throw_ordering("UMFPACKSolver", lu, "`:auto`, `:amd`, `:colamd` or `:natural`", ordering)
+        _throw_ordering("UMFPACKSolver", f, "`:auto`, `:amd`, `:colamd` or `:natural`", ordering)
     q === nothing || _throw_order_and_ordering(:q)
     return name
 end
@@ -642,9 +642,12 @@ matrix is a success, as for [`lu`](@ref).
 `q` is the initial ordering of the columns, as for [`lu`](@ref). A given `q` computes the
 symbolic factorization anew, whatever `reuse_symbolic` is.
 
-`ordering` is `:auto`, which keeps the ordering of `F`: a symbolic factorization computed
-anew takes the ordering that [`lu`](@ref) computed `F` with, from `F.control`. Any other
-`ordering` and any other keyword throw an `ArgumentError`.
+`ordering` is as for [`lu`](@ref), except for `:auto`, the default, which keeps the ordering
+of `F`: a symbolic factorization computed anew takes the ordering in `F.control`, where the
+`lu` or `lu!` that last named one wrote it. Any other `ordering` computes the symbolic
+factorization anew with it, whatever `reuse_symbolic` is, and writes its settings to
+`F.control` as `lu` writes them to a `control` that it is given, so that the next `lu!` keeps
+it. Together with `q` it throws an `ArgumentError`, and so does any other keyword.
 
 See also [`lu`](@ref)
 
@@ -678,7 +681,7 @@ LinearAlgebra.lu!(::UmfpackLU, ::AbstractSparseMatrixCSC)
 function sparse_refactorize!(::typeof(lu), F::UmfpackLU{Tv, Ti}, S::AbstractSparseMatrixCSC;
   check::Bool=true, allowsingular::Bool=false, reuse_symbolic::Bool=true, q=nothing, ordering=:auto, kws...) where {Tv, Ti}
     isempty(kws) || throw_solver_keywords(lu!, UMFPACKSolver(), kws, (:check, :allowsingular, :reuse_symbolic, :q, :ordering))
-    ordering === :auto || throw(ArgumentError(lazy"`lu!` of an `UmfpackLU` keeps the ordering that `lu` computed it with, which is in its `control`, so it takes no `ordering` but `:auto`, not $(repr(ordering)). Pass the order of the columns as `q`, or compute a new factorization with `lu`."))
+    ordering = _checkordering(lu!, ordering, q)
     zerobased = getcolptr(S)[1] == 0
     if max(size(S)..., length(getnzval(S))) >= typemax(Ti)
         throw(ArgumentError(lazy"matrix of size $(size(S)) with $(length(getnzval(S))) stored entries does not fit the $Ti indices of $(typeof(F)); use lu(S) instead"))
@@ -689,6 +692,11 @@ function sparse_refactorize!(::typeof(lu), F::UmfpackLU{Tv, Ti}, S::AbstractSpar
     _checkconvertible(Tv, getnzval(S))
 
     @lock F.lock begin
+        # an ordering other than that of `F` is one for the symbolic factorization to take
+        if ordering !== :auto
+            _setordering!(F.control, ordering)
+            reuse_symbolic = false
+        end
         # the symbolic factors are those of a matrix of another size
         reuse_symbolic && _isnotnull(F.symbolic) && size(S) != (F.m, F.n) && (reuse_symbolic = false)
 

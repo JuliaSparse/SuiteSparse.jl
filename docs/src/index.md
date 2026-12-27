@@ -195,8 +195,10 @@ function has the detail.
   columns of any pattern; for `lu` each also names the strategy by which UMFPACK chooses
   its pivots. [`SuiteSparse.AMDOrdering()`](@ref SuiteSparse.AMDOrdering) and
   [`SuiteSparse.COLAMDOrdering()`](@ref SuiteSparse.COLAMDOrdering) are taken as `:amd` and
-  `:colamd`. `qr` also takes SPQR's constants, such as `SPQR.ORDERING_METIS`. `lu!`,
-  `cholesky!` and `ldlt!` keep the order of the factorization, and take only `:auto`.
+  `:colamd`. `qr` also takes SPQR's constants, such as `SPQR.ORDERING_METIS`. In `lu!`,
+  `cholesky!` and `ldlt!`, `:auto` keeps the order of the factorization. `lu!` takes the
+  other values of `lu` too, and then computes the symbolic factorization anew; `cholesky!`
+  and `ldlt!` always reuse the analysis, and take only `:auto`.
 - `cholesky` and `ldlt` take `perm`, a permutation to use instead of CHOLMOD's
   fill-reducing ordering, and `shift`, to factorize `A + shift*I` without forming it.
 - `lu` takes `q`, an initial column ordering, and `control`, UMFPACK's vector of settings.

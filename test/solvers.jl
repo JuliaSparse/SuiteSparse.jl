@@ -164,7 +164,15 @@ end
         @test F.q == 1:n
         # the ordering is in the control of the factorization, which `lu!` reads
         @test lu!(F, 2A; reuse_symbolic = false, ordering = :auto).q == 1:n
-        @test_throws "`lu!` of an `UmfpackLU` keeps the ordering" lu!(F, A; ordering = :amd)
+        # any other ordering is written there, and the symbolic factorization computed anew
+        # with it, as `lu` computes it, so that `:auto` then keeps that one
+        @test lu!(F, 2A; ordering = :colamd).q == lu(A; ordering = :colamd).q
+        @test lu!(F, A; reuse_symbolic = false).q == lu(A; ordering = :colamd).q
+        @test lu!(F, A; ordering = SuiteSparse.AMDOrdering()).q == lu(A; ordering = :amd).q
+        @test lu!(F, 2A; ordering = :natural).q == 1:n && F \ b ≈ x / 2
+        @test_throws "`UMFPACKSolver` takes as the `ordering` of `lu!` `:auto`, `:amd`, `:colamd` or `:natural`, not :metis" lu!(F, A; ordering = :metis)
+        @test_throws "`q` is the order of the columns itself" lu!(F, A; q = 1:n, ordering = :amd)
+        @test F.q == 1:n && F \ b ≈ x / 2
         # `:amd` and `:colamd` win over a `control` that fixes the order of the columns, which
         # would keep UMFPACK from refining COLAMD's
         G = sparse([4.0 1 0 0 1 0; 0 4 1 0 0 1; 1 0 4 1 0 0; 0 1 0 4 1 0; 0 0 1 0 4 1; 1 0 0 1 0 4])
