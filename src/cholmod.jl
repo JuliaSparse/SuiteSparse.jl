@@ -25,6 +25,7 @@ using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval
 import ..SparseSolveRHS
 import ..SPARSEARRAYS_HAS_HOOKS
+import ..SPARSEARRAYS_HAS_TIERS
 using SparseArrays: throw_solver_keywords
 import SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_ldiv,
     sparse_refactorize!, sparse_workspace,
@@ -2125,8 +2126,13 @@ for f in (:cholesky, :ldlt)
     @eval begin
         sparse_matrixtype(::typeof($f), ::CHOLMODSolver, ::Type{<:Hermitian{Tv,SparseMatrixCSC{Tv,Ti}}}) where {Tv,Ti} =
             (T = _cholmodeltype(Tv); T === nothing ? nothing : Hermitian{T,SparseMatrixCSC{T,Ti<:ITypes ? Ti : Int}})
-        sparse_solver_default(::typeof($f), ::Type{<:Hermitian{Tv,SparseMatrixCSC{Tv,Ti}}}) where {Tv,Ti} =
-            _cholmodeltype(Tv) === nothing ? nothing : CHOLMODSolver()
+        # the default solver of `cholesky` and `ldlt` for every matrix that CHOLMOD takes
+        @static if SPARSEARRAYS_HAS_TIERS
+            sparse_solver_default(::typeof($f)) = CHOLMODSolver()
+        else
+            sparse_solver_default(::typeof($f), ::Type{<:Hermitian{Tv,SparseMatrixCSC{Tv,Ti}}}) where {Tv,Ti} =
+                _cholmodeltype(Tv) === nothing ? nothing : CHOLMODSolver()
+        end
     end
 end
 _cholmodeltype(::Type) = nothing

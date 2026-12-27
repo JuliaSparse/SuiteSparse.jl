@@ -17,6 +17,7 @@ using SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
 import .._checkconvertible
 import .._check_workspace_aliasing
 import ..SPARSEARRAYS_HAS_HOOKS
+import ..SPARSEARRAYS_HAS_TIERS
 import SparseArrays: nnz, sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_refactorize!,
     sparse_workspace
 using SparseArrays: throw_solver_keywords
@@ -555,8 +556,13 @@ sparse_matrixtype(::typeof(lu), ::UMFPACKSolver,
     ::Type{<:SparseMatrixCSC{<:UMFRealTypes,Ti}}) where {Ti<:UMFITypes} = SparseMatrixCSC{Float64,Ti}
 sparse_matrixtype(::typeof(lu), ::UMFPACKSolver,
     ::Type{<:SparseMatrixCSC{<:Complex{<:UMFRealTypes},Ti}}) where {Ti<:UMFITypes} = SparseMatrixCSC{ComplexF64,Ti}
-sparse_solver_default(::typeof(lu),
-    ::Type{<:SparseMatrixCSC{<:Union{UMFRealTypes,Complex{<:UMFRealTypes}},<:UMFITypes}}) = UMFPACKSolver()
+# the default solver of `lu` for every matrix that UMFPACK takes
+@static if SPARSEARRAYS_HAS_TIERS
+    sparse_solver_default(::typeof(lu)) = UMFPACKSolver()
+else
+    sparse_solver_default(::typeof(lu),
+        ::Type{<:SparseMatrixCSC{<:Union{UMFRealTypes,Complex{<:UMFRealTypes}},<:UMFITypes}}) = UMFPACKSolver()
+end
 
 """
     lu!(F::UmfpackLU, A::AbstractSparseMatrixCSC; check=true, allowsingular=false, reuse_symbolic=true, q=nothing) -> F::UmfpackLU

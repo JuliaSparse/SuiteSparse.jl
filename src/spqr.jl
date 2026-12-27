@@ -45,6 +45,7 @@ using ..SparseArrays
 using ..SparseArrays: getcolptr, getrowval, getnzval, AbstractSparseMatrixCSC
 import .._check_workspace_aliasing
 import ..SPARSEARRAYS_HAS_HOOKS
+import ..SPARSEARRAYS_HAS_TIERS
 using ..SparseArrays: throw_solver_keywords
 import ..SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default
 using ..SparseArrays: SparseSolver, SparseFactorization, SparseQ
@@ -429,8 +430,12 @@ sparse_matrixtype(::typeof(qr), ::SPQRSolver, ::Type{<:SparseMatrixCSC{<:Complex
     SparseMatrixCSC{ComplexF64,Ti}
 # the default for exactly the matrices that SPQR takes, which leaves any other, such as one of
 # `BigFloat`, to LinearAlgebra's generic QR factorization
-sparse_solver_default(f::typeof(qr), ::Type{MT}) where {MT<:SparseMatrixCSC} =
-    sparse_matrixtype(f, SPQRSolver(), MT) === nothing ? nothing : SPQRSolver()
+@static if SPARSEARRAYS_HAS_TIERS
+    sparse_solver_default(::typeof(qr)) = SPQRSolver()
+else
+    sparse_solver_default(f::typeof(qr), ::Type{MT}) where {MT<:SparseMatrixCSC} =
+        sparse_matrixtype(f, SPQRSolver(), MT) === nothing ? nothing : SPQRSolver()
+end
 
 
 # Q is the product of the reflectors I - τ[l] * h_l * h_l', the columns h_l of `factors`.
