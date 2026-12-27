@@ -82,6 +82,30 @@ function _zerobased!(colptr::Vector{Int}, rowval::Vector{Int}, n::Int)
     return nz
 end
 
+# AMD and COLAMD are handed only a pattern that the ordering interface allows, whose `n`
+# columns each store rows in `1:m`, and no row twice: COLAMD crashes the process on a column
+# that stores a row twice. One pass over the entries with a mark for each row, in `mark`,
+# which has `m` entries or more, throws for any other pattern before anything is written to
+# it. The pass reads the pattern with bounds checks, so that what `_zerobased!` then shifts
+# without them is inside `rowval`.
+function check_ordering_pattern!(mark::Vector{Int}, name::String, colptr::Vector{Int},
+                                 rowval::Vector{Int}, m::Int, n::Int)
+    fill!(view(mark, 1:m), 0)
+    for j in 1:n
+        for k in colptr[j]:(colptr[j + 1] - 1)
+            i = rowval[k]
+            1 <= i <= m || throw_row_outside(name, j, i, m)
+            @inbounds mark[i] == j && throw_row_twice(name, j, i)
+            @inbounds mark[i] = j
+        end
+    end
+    return nothing
+end
+@noinline throw_row_outside(name::String, j::Int, i::Int, m::Int) = throw(ArgumentError(
+    lazy"`$name` cannot order a pattern of $m rows whose column $j stores row $i"))
+@noinline throw_row_twice(name::String, j::Int, i::Int) = throw(ArgumentError(
+    lazy"`$name` cannot order a pattern whose column $j stores row $i twice; the pattern of a matrix from `sparse(I, J, V)` stores each row of a column once"))
+
 # COLAMD orders an m×n pattern itself, without the padding to a square one of SparseArrays'
 # fallback, and an n×n one as the square form
 ordering_permute!(perm::Vector{Int}, ::COLAMDOrdering, colptr::Vector{Int}, rowval::Vector{Int}) =
@@ -96,13 +120,15 @@ function ordering_permute!(perm::Vector{Int}, ::COLAMDOrdering, colptr::Vector{I
 end
 
 # COLAMD overwrites the row indices, which it needs at the length it recommends, and
-# returns the zero-based column order in place of the pointers
+# returns the zero-based column order in place of the pointers. The length is asked for
+# first: it is more than the `m` marks of the check, and none for an `m` too large to order.
 function _colamd_permute!(perm::Vector{Int}, colptr::Vector{Int}, rowval::Vector{Int}, m::Int)
     init_suitesparse()
     n = length(perm)
-    nz = _zerobased!(colptr, rowval, n)
-    len = Int(_colamd_recommended(nz, m, n))
+    len = Int(_colamd_recommended(colptr[n + 1] - 1, m, n))
     len == 0 && return nothing
+    check_ordering_pattern!(m <= n ? perm : Vector{Int}(undef, m), "COLAMDOrdering", colptr, rowval, m, n)
+    _zerobased!(colptr, rowval, n)
     resize!(rowval, len)
     stats = Vector{Int}(undef, COLAMD_STATS)
     _colamd!(m, n, rowval, colptr, stats) == 1 || return nothing
@@ -116,6 +142,7 @@ end
 function ordering_permute!(perm::Vector{Int}, ::AMDOrdering, colptr::Vector{Int}, rowval::Vector{Int})
     init_suitesparse()
     n = length(perm)
+    check_ordering_pattern!(perm, "AMDOrdering", colptr, rowval, n, n)
     _zerobased!(colptr, rowval, n)
     info = Vector{Float64}(undef, AMD_INFO)
     AMD_OK <= _amd!(n, colptr, rowval, perm, info) <= AMD_OK_BUT_JUMBLED || return nothing
