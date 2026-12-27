@@ -10,7 +10,7 @@
 # corrupts the heap.
 
 import SparseArrays: ordering_permute!, default_ordering
-using SparseArrays: SymmetricOrdering, ColumnOrdering
+using SparseArrays: SparseOrdering, SymmetricOrdering, ColumnOrdering
 
 public AMDOrdering, COLAMDOrdering
 
@@ -59,6 +59,14 @@ it for `ordering = :colamd` and `:auto`. UMFPACK and SPQR order with their own C
 take it as `ordering = :colamd`.
 """
 struct COLAMDOrdering <: ColumnOrdering end
+
+# What `ordering_permute!` returns where the library fails, for which a solver keeps the
+# natural order: `false`. A SparseArrays from before `false` meant that reads it as a
+# predicted fill of zero, and `nothing` as the failure. It is the one that still has a method
+# of `ordering_permute!` for an ordering that defines none, and it is given `nothing`. This
+# is decided once, when the package is compiled, against the SparseArrays that it loads.
+const ORDERING_FAILED =
+    hasmethod(ordering_permute!, Tuple{Vector{Int},SparseOrdering,Vector{Int},Vector{Int}}) ? nothing : false
 
 default_ordering(::Type{SymmetricOrdering}) = AMDOrdering()
 default_ordering(::Type{ColumnOrdering}) = COLAMDOrdering()
@@ -126,12 +134,12 @@ function _colamd_permute!(perm::Vector{Int}, colptr::Vector{Int}, rowval::Vector
     init_suitesparse()
     n = length(perm)
     len = Int(_colamd_recommended(colptr[n + 1] - 1, m, n))
-    len == 0 && return nothing
+    len == 0 && return ORDERING_FAILED
     check_ordering_pattern!(m <= n ? perm : Vector{Int}(undef, m), "COLAMDOrdering", colptr, rowval, m, n)
     _zerobased!(colptr, rowval, n)
     resize!(rowval, len)
     stats = Vector{Int}(undef, COLAMD_STATS)
-    _colamd!(m, n, rowval, colptr, stats) == 1 || return nothing
+    _colamd!(m, n, rowval, colptr, stats) == 1 || return ORDERING_FAILED
     @inbounds for t in 1:n
         perm[t] = colptr[t] + 1
     end
@@ -145,7 +153,7 @@ function ordering_permute!(perm::Vector{Int}, ::AMDOrdering, colptr::Vector{Int}
     check_ordering_pattern!(perm, "AMDOrdering", colptr, rowval, n, n)
     _zerobased!(colptr, rowval, n)
     info = Vector{Float64}(undef, AMD_INFO)
-    AMD_OK <= _amd!(n, colptr, rowval, perm, info) <= AMD_OK_BUT_JUMBLED || return nothing
+    AMD_OK <= _amd!(n, colptr, rowval, perm, info) <= AMD_OK_BUT_JUMBLED || return ORDERING_FAILED
     @inbounds for t in 1:n
         perm[t] += 1
     end

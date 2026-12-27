@@ -77,6 +77,22 @@ end
     @test_throws ArgumentError sparselu(SparseMatrixCSC(n, n, copy(colptr), twice, ones(3n)); ordering = :colamd)
 end
 
+@testset "an ordering in which the library fails" begin
+    # COLAMD has no work space for more rows than it can count, and both libraries refuse
+    # column pointers that decrease. The methods report that with `false`, or with `nothing`
+    # to a SparseArrays from before `false` meant a failure, and a solver that is given the
+    # value keeps the natural order, whatever the ordering wrote
+    n = 20
+    A = sparse([1:n; mod1.(2:(n + 1), n); mod1.(3:(n + 2), n)], [1:n; 1:n; 1:n], [fill(4.0, n); fill(1.0, 2n)])
+    colptr, rowval = getcolptr(A), rowvals(A)
+    failed = ordering_permute!(zeros(Int, n), SuiteSparse.COLAMDOrdering(), copy(colptr), copy(rowval), typemax(Int) ÷ 2)
+    @test failed === false || failed === nothing
+    @test ordering_permute!(zeros(Int, n), SuiteSparse.COLAMDOrdering(), reverse(colptr), copy(rowval)) === failed
+    @test ordering_permute!(zeros(Int, n), SuiteSparse.AMDOrdering(), reverse(colptr), copy(rowval)) === failed
+    natural = sparselu(A; ordering = :natural).q
+    @test sparselu(A; ordering = ReversedThenResult(failed)).q == natural != sparselu(A; ordering = ReversedThenResult(missing)).q
+end
+
 @static if COMPREHENSIVE
 @testset "sparselu: the ordering `:auto` chooses" begin
     rng = MersenneTwister(1990)
