@@ -2186,8 +2186,8 @@ A downdate of a positive definite `A` can leave a matrix that is not. An indefin
 that `F` was computed in for `A`. In that order the factorization can meet a zero or a tiny
 pivot, and then solve inaccurately, even where `A - C*C'` is nonsingular; factorize it anew
 with `ldlt` when it may have become indefinite. A downdate that leaves an exactly zero pivot
-in `D` throws a `ZeroPivotException` with the column of `F.L` of the first one, and leaves `F`
-failed: `issuccess(F)` is `false` and a solve throws until `F` is refactorized. Like `ldlt`,
+in `D` throws a `ZeroPivotException` with the row of `A` of the first one, as `ldlt` does,
+and leaves `F` failed: `issuccess(F)` is `false` and a solve throws until `F` is refactorized. Like `ldlt`,
 it catches only an exactly zero pivot: a nearly singular matrix, whose pivots round to small
 nonzero values, is not detected.
 """
@@ -2199,7 +2199,7 @@ function sparse_lowrankdowndate!(F::Factor{Tv,Ti}, C::SparseMatrixCSC{Tv,Ti}) wh
         # CHOLMOD does not check the pivots of a downdate, which a factorization that had
         # failed already need not have
         j = succeeded ? zeropivot(F) : 0
-        j == 0 || (setminor!(F, j - 1); throw(LinearAlgebra.ZeroPivotException(j)))
+        j == 0 || (setminor!(F, j - 1); throw(factorization_exception(F)))
     end
     return F
 end
@@ -2642,11 +2642,17 @@ function issuccess(F::Factor)
     return s.minor == size(F, 1)
 end
 
-# CHOLMOD records the column where the factorization failed as the 0-based `minor`.
+# CHOLMOD records the column of the factor where the factorization failed as the 0-based
+# `minor`: a position in the order of the factorization, and for a supernodal factor too the
+# column itself, not the first one of its supernode. The exception names the row and column
+# of the matrix with that pivot, `F.p[minor + 1]`, as the exceptions of SparseArrays' own
+# factorizations do.
 function factorization_exception(F::Factor)
-    s = unsafe_load(pointer(F))
-    info = Int(s.minor) + 1
-    return s.is_ll == 1 ? LinearAlgebra.PosDefException(info) : LinearAlgebra.ZeroPivotException(info)
+    GC.@preserve F begin
+        s = unsafe_load(typedpointer(F))
+        index = Int(unsafe_load(s.Perm, s.minor + 1)) + 1
+    end
+    return s.is_ll == 1 ? LinearAlgebra.PosDefException(index) : LinearAlgebra.ZeroPivotException(index)
 end
 
 function isposdef(F::Factor)

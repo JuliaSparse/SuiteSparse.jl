@@ -141,7 +141,9 @@ triangle, or a matrix that is itself Hermitian: symmetric, if it is real. Any ot
 throws an `ArgumentError`, a complex symmetric one that is not Hermitian among them.
 
 A failed factorization throws a `PosDefException` (`cholesky`), a `ZeroPivotException`
-(`ldlt`) or a `SingularException` (`lu`). With `check = false` it returns anyway, and
+(`ldlt`) or a `SingularException` (`lu`). The field `info` of the first two, which their
+messages do not show, is the row and column of `A` whose pivot failed: `F.p[k]` where the
+`k`-th pivot of the factorization failed. With `check = false` it returns anyway, and
 `issuccess(F)` tells whether it can be used. `lu` and `lu!` also take `allowsingular`, as
 dense `lu` does: with `allowsingular = true` a singular matrix is not a failure, and
 `issuccess(F; allowsingular = true)` is `true` for it. Its `det` is zero, and a solve with it
