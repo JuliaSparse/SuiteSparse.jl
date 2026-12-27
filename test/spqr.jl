@@ -154,7 +154,8 @@ fullrank(::Type{T}, m, n) where {T} = (fixture(T, m, n) + sparse(1:min(m, n), 1:
         @test F \ b ≈ Matrix(W) \ b   # the minimum-norm solution, as for dense lq
         @test F \ b[:, 1] ≈ Matrix(W) \ b[:, 1]
         @test lq(W; tol = 1e-3) \ b ≈ Matrix(W) \ b
-        @test_throws DimensionMismatch lq(A) \ ones(eltyA, m)   # overdetermined, as for dense lq
+        # overdetermined, which dense lq does not solve: least squares from the QR of the wide A'
+        @test lq(A) \ ones(eltyA, m) ≈ Matrix(A) \ ones(eltyA, m)
         c = eltyA <: Real ? collect(1.0:n) : complex.(1.0:n, n:-1.0:1)
         @test lq(A') \ c ≈ Matrix(A') \ c   # reuses qr(A)
         @test lq(transpose(A)) \ c ≈ Matrix(transpose(A)) \ c
@@ -476,8 +477,24 @@ end
         X = fill(7.0, m, 2)
         @test_throws DimensionMismatch ldiv!(X, F', zeros(n))
         @test all(==(7.0), X)
-        # A' is overdetermined when A is wide, which needs a factorization of A'
-        @test_throws DimensionMismatch qr(fixture(Float64, n, m))' \ zeros(m)
+    end
+
+    # A' is overdetermined when A is wide: the factorization of A solves it by least squares
+    @testset "F' \\ b and B / F of a wide matrix, $T" for T in (Float64, (@static COMPREHENSIVE ? (ComplexF64,) : ())...)
+        A = fullrank(T, n, m)
+        F, Ad = qr(A), Matrix(A)
+        b, B = fixturedense(T, m), fixturedense(T, 2, m)
+        @test F' \ b ≈ Ad' \ b
+        @test B / F ≈ B / Ad
+        @test transpose(F) \ b ≈ transpose(Ad) \ b
+        @test F' \ sparse(b) ≈ Ad' \ b
+        @test ldiv!(zeros(T, n), F', b; workspace = SPQR.SpqrWS(F)) ≈ Ad' \ b
+        c = fixturedense(ComplexF64, m)
+        @test F' \ c ≈ Ad' \ c
+        # of a rank-deficient matrix, the least-squares solution of minimum norm, as dense
+        A[n, :] = A[1, :]
+        @test qr(A)' \ b ≈ Matrix(A)' \ b
+        @test_throws DimensionMismatch F' \ zeros(T, n)
     end
 
     @testset "a right-hand side that is not strided, and B / F" begin

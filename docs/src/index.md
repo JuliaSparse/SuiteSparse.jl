@@ -48,7 +48,9 @@ choice. Two of its results are specific to these solvers:
   positive definite does not pivot, so it can lose accuracy on a matrix with small diagonal
   entries even when that matrix is well conditioned; `lu(A)` and `A \ b` pivot.
 * `qr(A) \ b` of a wide `A` returns a basic solution, with the free variables zero, where
-  `A \ b` returns the minimum-norm solution, through `lq`.
+  `A \ b` returns the minimum-norm solution, through `lq`. `qr(A)' \ b` is the least-squares
+  solution of `A' * x = b`, which each solve computes with a second factorization, of the
+  rows of `R`; `qr(copy(A')) \ b` factorizes once.
 
 ```jldoctest
 julia> factorize(sparse([4.0 1 0; 1 4 1; 0 1 4])) isa SuiteSparse.CHOLMOD.Factor
