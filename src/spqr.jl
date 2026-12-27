@@ -65,6 +65,11 @@ real or complex, with the index types of `QRSparse`, and factorizes it in `Float
     The interface for solvers is new in Julia 1.15 and may still change.
 """
 struct SPQRSolver <: SparseSolver end
+# the version of SparseArrays' interface for solvers that the solver is written for
+import ..SOLVER_INTERFACE, ..SPARSEARRAYS_STATES_INTERFACE
+@static if SPARSEARRAYS_STATES_INTERFACE
+    SparseArrays.sparse_solver_interface(::SPQRSolver) = SOLVER_INTERFACE
+end
 using ..CHOLMOD
 using ..CHOLMOD: change_stype!, free!
 
