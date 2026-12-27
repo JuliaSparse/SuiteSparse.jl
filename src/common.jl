@@ -33,6 +33,15 @@ end
 @noinline _throw_workspace_aliasing() = throw(ArgumentError(
     "the workspace must not share memory with the output, the right-hand side or the factorization"))
 
+# The keyword `ordering` of a factorization is one of the symbols that the solvers of
+# SparseArrays share, and each solver takes those that its library has: `taken` lists them
+# for the error of any other value. An order of the columns given as `name`, the keyword
+# `perm` or `q`, leaves nothing for an `ordering` to find.
+@noinline _throw_ordering(solver::String, f, taken::String, ordering) = throw(ArgumentError(
+    lazy"`$solver` takes as the `ordering` of `$f` $taken, not $(repr(ordering))"))
+@noinline _throw_order_and_ordering(name::Symbol) = throw(ArgumentError(
+    lazy"`$name` is the order of the columns itself, and `ordering` a way to find one: pass one of them"))
+
 # The forms of a sparse operand that the solvers take by converting it, as in SparseArrays,
 # from its public types: views of whole columns, adjoints and transposes.
 using SparseArrays: AbstractSparseMatrixCSC, AbstractSparseVector, SparseMatrixCSC

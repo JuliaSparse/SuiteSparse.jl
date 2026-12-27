@@ -91,10 +91,15 @@ end
     @test cholesky(sparse(Float16(1)I, 5, 5))\x == x
     @test cholesky(Symmetric(sparse(Float16(1)I, 5, 5)))\x == x
     @test cholesky(Hermitian(sparse(Complex{Float16}(1)I, 5, 5)))\x == x
-    # CHOLMOD does not take `BigFloat`, which LinearAlgebra's methods factorize in its precision
-    @test cholesky(sparse(BigFloat(1)I, 5, 5)) isa Cholesky{BigFloat}
-    @test cholesky(Symmetric(sparse(BigFloat(1)I, 5, 5))) isa Cholesky{BigFloat}
-    @test cholesky(Hermitian(sparse(Complex{BigFloat}(1)I, 5, 5))) isa Cholesky{Complex{BigFloat}}
+    # CHOLMOD does not take `BigFloat`, which a solver of SparseArrays factorizes in its
+    # precision: the comparison is at the tolerance of `BigFloat`, which no solve in double
+    # precision meets
+    for S in (sparse(BigFloat(3)I, 5, 5), Symmetric(sparse(BigFloat(3)I, 5, 5)),
+              Hermitian(sparse(Complex{BigFloat}(3)I, 5, 5)))
+        F = cholesky(S)
+        @test eltype(F) === eltype(S)
+        @test F \ x ≈ x / big(3)
+    end
 end
 
 @testset "Issue 630" begin

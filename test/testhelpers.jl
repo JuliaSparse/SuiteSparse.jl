@@ -20,7 +20,7 @@ export COMPREHENSIVE, STD_ELTYPES, itypes, core_itypes, eachvalue, pairwise,
     opcount_sparse, CountedReads, hasunionlocal, quaternion_type, SimpleSMatrix,
     NonCSCSparse, LegacyCSC, ConcatArray, KeysVector, AllBut, MockTropical, Variable, Expression, Meters,
     DualNumber,
-    OneSided, Tagged, CustomType, UndefElt, Positive,
+    OneSided, Tagged, CustomType, UndefElt, Positive, ReversedThenResult,
     check_trisolve, check_scalar_broadcast, allocated_bytes,
     show_plain, show_contents,
     mismatch, fixture, fixturevec, fixturepair, fixturedense, fixturestrided, FIXTURE_SHAPES
@@ -362,6 +362,14 @@ Base.zero(x::CustomType) = zero(CustomType)
 Base.isless(x::CustomType, y::CustomType) = isless(x.x, y.x)
 
 # A non-isbits eltype, so that uninitialized storage holds `#undef`.
+# A column ordering that writes the reverse of the natural order and returns `result`, to
+# see what a solver takes a result of `ordering_permute!` for.
+struct ReversedThenResult{R} <: SparseArrays.ColumnOrdering
+    result::R
+end
+SparseArrays.ordering_permute!(perm::Vector{Int}, ord::ReversedThenResult, ::Vector{Int}, ::Vector{Int}) =
+    (perm .= length(perm):-1:1; ord.result)
+
 mutable struct UndefElt end
 Base.zero(::Type{UndefElt}) = UndefElt()
 Base.zero(x::UndefElt) = UndefElt()

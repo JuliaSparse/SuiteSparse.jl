@@ -23,7 +23,7 @@ import LinearAlgebra: (\), AdjointFactorization, TransposeFactorization,
 
 using SparseArrays
 using SparseArrays: getcolptr, getrowval, getnzval
-import ..SparseSolveRHS
+import ..SparseSolveRHS, .._throw_ordering, .._throw_order_and_ordering, .._ordering_symbol
 using SparseArrays: throw_solver_keywords
 import SparseArrays: sparse_matrixtype, sparse_factorize, sparse_solver_default, sparse_ldiv!, sparse_ldiv,
     sparse_refactorize!, sparse_logabsdet, sparse_det, sparse_rcond, sparse_workspace,
@@ -41,7 +41,8 @@ default solver of `cholesky` and `ldlt` for these matrices; pass it as
 `cholesky(A; alg = SuiteSparse.CHOLMOD.CHOLMODSolver())`, or name it in a project's
 preference as `"SuiteSparse.CHOLMOD.CHOLMODSolver"`. Its keywords are those of
 [`cholesky`](@ref CHOLMOD.cholesky), [`ldlt`](@ref CHOLMOD.ldlt)
-and [`cholesky!`](@ref CHOLMOD.cholesky!).
+and [`cholesky!`](@ref CHOLMOD.cholesky!). As the `ordering` of `cholesky` and `ldlt` it
+takes `:auto`, `:amd` and `SuiteSparse.AMDOrdering()`, which are all AMD, and `:natural`.
 
 !!! warning "Experimental"
     The interface for solvers is new in Julia 1.15 and may still change.
@@ -1735,8 +1736,10 @@ end
 const _CholmodRefactorMatrix = Hermitian{<:Union{Real,Complex{<:Real}},<:SparseMatrixCSC}
 # the keywords of `cholesky!` and `ldlt!` of a `Sparse`; CHOLMOD always reuses the analysis of
 # the pattern of the matrix that `F` factorized
-function _cholmodrefactorkeywords(f, f!; shift::Real = 0.0, check::Bool = true, reuse_symbolic::Bool = true, kws...)
-    isempty(kws) || throw_solver_keywords(f!, CHOLMODSolver(), kws, (:shift, :check, :reuse_symbolic))
+function _cholmodrefactorkeywords(f, f!; shift::Real = 0.0, check::Bool = true, reuse_symbolic::Bool = true,
+                                  ordering = :auto, kws...)
+    isempty(kws) || throw_solver_keywords(f!, CHOLMODSolver(), kws, (:shift, :check, :reuse_symbolic, :ordering))
+    ordering === :auto || throw(ArgumentError(lazy"`$(f!)` of a `CHOLMOD.Factor` reuses its analysis of the pattern, and with it the order of the columns, so it takes no `ordering` but `:auto`, not $(repr(ordering)). Compute a new factorization with `$f` to order the columns anew."))
     reuse_symbolic || throw(ArgumentError(lazy"`$(f!)` of a `CHOLMOD.Factor` reuses its analysis of the pattern. Compute a new factorization with `$f` to analyze the pattern anew."))
     return (; shift, check)
 end
@@ -1789,7 +1792,7 @@ function cholesky!(F::Factor{Tv}, A::Sparse{Tv};
 end
 
 """
-    cholesky!(F::CHOLMOD.Factor, A::SparseMatrixCSC; shift = 0.0, check = true) -> CHOLMOD.Factor
+    cholesky!(F::CHOLMOD.Factor, A::SparseMatrixCSC; shift = 0.0, check = true, ordering = :auto) -> CHOLMOD.Factor
 
 Compute the Cholesky (``LL'``) factorization of `A`, reusing the symbolic
 factorization `F`. `A` is as for [`cholesky`](@ref).
@@ -1797,9 +1800,10 @@ factorization `F`. `A` is as for [`cholesky`](@ref).
 `A` must have the sparsity pattern of the matrix that `F` was computed from, since only
 the numerical factorization is redone.
 
-It takes the keywords `shift` and `check` of [`cholesky`](@ref), and `reuse_symbolic = true`,
-as it always reuses the analysis of the pattern in `F`; it throws an `ArgumentError` for
-`reuse_symbolic = false` and for any other keyword.
+It takes the keywords `shift` and `check` of [`cholesky`](@ref), and `reuse_symbolic = true`
+and `ordering = :auto`, as it always reuses the analysis of the pattern in `F` and with it
+the order of the columns; it throws an `ArgumentError` for `reuse_symbolic = false`, for
+any other `ordering` and for any other keyword.
 
 See also [`cholesky`](@ref).
 
@@ -1840,7 +1844,7 @@ function cholesky(A::Sparse; shift::Real=0.0, check::Bool = true,
 end
 
 """
-    cholesky(A::SparseMatrixCSC; shift = 0.0, check = true, perm = nothing) -> CHOLMOD.Factor
+    cholesky(A::SparseMatrixCSC; shift = 0.0, check = true, perm = nothing, ordering = :auto) -> CHOLMOD.Factor
 
 Compute the Cholesky factorization of a sparse positive definite matrix `A`.
 `A` is a [`SparseMatrixCSC`](@ref) that is Hermitian, which for a real matrix means
@@ -1873,6 +1877,14 @@ Setting the optional `shift` keyword argument computes the factorization of
 `A+shift*I` instead of `A`. If the `perm` argument is provided,
 it should be a permutation of `1:size(A,1)` giving the ordering to use
 (instead of CHOLMOD's default AMD ordering).
+
+`ordering` names a fill-reducing ordering instead of giving the permutation. `:auto`, the
+default, `:amd` and `SuiteSparse.AMDOrdering()` are all the approximate minimum degree
+ordering AMD, which CHOLMOD follows with a postordering of the elimination tree; that
+changes `F.p`, and neither the fill nor the work. `:natural` is no ordering: `A` is
+factorized as it is, without the postordering, as with `perm = 1:size(A,1)`, so that
+`F.p == 1:size(A,1)`. Any other value throws an `ArgumentError`, and so does an `ordering`
+other than `:auto` together with `perm`.
 
 See also [`ldlt`](@ref) for a similar factorization that does not require
 positive definiteness, but can be significantly slower than `cholesky`.
@@ -1960,7 +1972,7 @@ LinearAlgebra.cholesky(::Union{SparseMatrixCSC{T}, SparseMatrixCSC{Complex{T}},
                                RealHermSymComplexHerm{T,<:SparseMatrixCSC}}) where {T<:Real}
 # documents the method of SparseArrays, which calls the one below
 sparse_factorize(f::typeof(cholesky), alg::CHOLMODSolver, A::Hermitian; kws...) =
-    cholesky(Sparse(A); _cholmodkeywords(f, alg; kws...)...)
+    cholesky(Sparse(A); _cholmodkeywords(f, alg, size(A, 1); kws...)...)
 
 function ldlt!(F::Factor{Tv}, A::Sparse{Tv};
                shift::Real=0.0, check::Bool = true) where Tv
@@ -1975,7 +1987,7 @@ function ldlt!(F::Factor{Tv}, A::Sparse{Tv};
 end
 
 """
-    ldlt!(F::CHOLMOD.Factor, A::SparseMatrixCSC; shift = 0.0, check = true) -> CHOLMOD.Factor
+    ldlt!(F::CHOLMOD.Factor, A::SparseMatrixCSC; shift = 0.0, check = true, ordering = :auto) -> CHOLMOD.Factor
 
 Compute the ``LDL'`` factorization of `A`, reusing the symbolic factorization `F`.
 `A` is as for [`ldlt`](@ref).
@@ -1983,9 +1995,10 @@ Compute the ``LDL'`` factorization of `A`, reusing the symbolic factorization `F
 `A` must have the sparsity pattern of the matrix that `F` was computed from, since only
 the numerical factorization is redone.
 
-It takes the keywords `shift` and `check` of [`ldlt`](@ref), and `reuse_symbolic = true`, as
-it always reuses the analysis of the pattern in `F`; it throws an `ArgumentError` for
-`reuse_symbolic = false` and for any other keyword.
+It takes the keywords `shift` and `check` of [`ldlt`](@ref), and `reuse_symbolic = true`
+and `ordering = :auto`, as it always reuses the analysis of the pattern in `F` and with it
+the order of the columns; it throws an `ArgumentError` for `reuse_symbolic = false`, for
+any other `ordering` and for any other keyword.
 
 See also [`ldlt`](@ref).
 
@@ -2032,7 +2045,7 @@ function ldlt(A::Sparse; shift::Real=0.0, check::Bool = true,
 end
 
 """
-    ldlt(A::SparseMatrixCSC; shift = 0.0, check = true, perm=nothing) -> CHOLMOD.Factor
+    ldlt(A::SparseMatrixCSC; shift = 0.0, check = true, perm = nothing, ordering = :auto) -> CHOLMOD.Factor
 
 Compute the ``LDL'`` factorization of a sparse matrix `A`.
 `A` is a [`SparseMatrixCSC`](@ref) that is Hermitian, which for a real matrix means
@@ -2088,7 +2101,11 @@ validity (via [`issuccess`](@ref)) lies with the user.
 Setting the optional `shift` keyword argument computes the factorization of
 `A+shift*I` instead of `A`. If the `perm` argument is provided,
 it should be a permutation of `1:size(A,1)` giving the ordering to use
-(instead of CHOLMOD's default AMD ordering).
+(instead of CHOLMOD's default AMD ordering). `ordering` names a fill-reducing ordering
+instead, as for [`cholesky`](@ref): `:auto`, the default, and `:amd` are both AMD followed
+by a postordering of the elimination tree, and `:natural` is no ordering, as with
+`perm = 1:size(A,1)`. Any other value throws an `ArgumentError`, and so does an `ordering`
+other than `:auto` together with `perm`.
 
 See also [`cholesky`](@ref) for a factorization that can be significantly
 faster than `ldlt`, but requires `A` to be positive definite.
@@ -2106,12 +2123,24 @@ LinearAlgebra.ldlt(::Union{SparseMatrixCSC{T}, SparseMatrixCSC{Complex{T}}, Symm
                            Hermitian{Complex{T},<:SparseMatrixCSC{Complex{T}}}, Hermitian{T,<:SparseMatrixCSC{T}}}) where {T<:Real}
 # documents the method of SparseArrays, which calls the one below
 sparse_factorize(f::typeof(ldlt), alg::CHOLMODSolver, A::Hermitian; kws...) =
-    ldlt(Sparse(A); _cholmodkeywords(f, alg; kws...)...)
-# the keywords of `cholesky` and `ldlt` of a `Sparse`
-function _cholmodkeywords(f, alg; shift::Real = 0.0, check::Bool = true,
-                          perm::Union{Nothing,AbstractVector{<:Integer}} = nothing, kws...)
-    isempty(kws) || throw_solver_keywords(f, alg, kws, (:shift, :check, :perm))
-    return (; shift, check, perm)
+    ldlt(Sparse(A); _cholmodkeywords(f, alg, size(A, 1); kws...)...)
+# the keywords of `cholesky` and `ldlt` of a `Sparse` of `n` columns
+function _cholmodkeywords(f, alg, n::Int; shift::Real = 0.0, check::Bool = true,
+                          perm::Union{Nothing,AbstractVector{<:Integer}} = nothing, ordering = :auto, kws...)
+    isempty(kws) || throw_solver_keywords(f, alg, kws, (:shift, :check, :perm, :ordering))
+    return (; shift, check, perm = _cholmod_column_order(f, perm, ordering, n))
+end
+# The order of the columns that the keywords `perm` and `ordering` ask for, as the `perm` of
+# `symbolic`. `nothing` is CHOLMOD's own, which `:auto` and `:amd` both name: AMD, and then
+# a postordering of the elimination tree. `:natural` is the identity, given as a permutation
+# so that CHOLMOD neither orders nor postorders, as for any `perm`.
+function _cholmod_column_order(f, perm, ordering, n::Int)
+    name = _ordering_symbol(ordering)
+    name === :auto && return perm
+    (name === :amd || name === :natural) ||
+        _throw_ordering("CHOLMODSolver", f, "`:auto`, `:amd` or `:natural`", ordering)
+    perm === nothing || _throw_order_and_ordering(:perm)
+    return name === :natural ? Base.OneTo(n) : nothing
 end
 
 # the conversions of `Sparse(A)`

@@ -10,7 +10,7 @@
 # corrupts the heap.
 
 import SparseArrays: ordering_permute!, default_ordering
-using SparseArrays: SymmetricOrdering, ColumnOrdering
+using SparseArrays: SparseOrdering, SymmetricOrdering, ColumnOrdering
 
 public AMDOrdering, COLAMDOrdering
 
@@ -44,7 +44,7 @@ The approximate minimum degree ordering AMD of SuiteSparse, a `SparseArrays.Symm
 it orders the pattern of `B + Bᵀ` for a square pattern `B`, and predicts the fill of the
 Cholesky factor. It is the default symmetric ordering of the solvers written in Julia, which
 take it as their keyword `ordering`; `SparseArrays.sparselu` takes it for `ordering = :amd`
-and `:auto`.
+and `:auto`. CHOLMOD and UMFPACK order with their own AMD, and take it as `ordering = :amd`.
 """
 struct AMDOrdering <: SymmetricOrdering end
 
@@ -55,12 +55,28 @@ The column approximate minimum degree ordering COLAMD of SuiteSparse, a
 `SparseArrays.ColumnOrdering`: it orders the columns of a square or rectangular pattern for a
 factorization that pivots on rows freely. It is the default column ordering of the solvers
 written in Julia, which take it as their keyword `ordering`; `SparseArrays.sparselu` takes
-it for `ordering = :colamd` and `:auto`.
+it for `ordering = :colamd` and `:auto`. UMFPACK and SPQR order with their own COLAMD, and
+take it as `ordering = :colamd`.
 """
 struct COLAMDOrdering <: ColumnOrdering end
 
+# What `ordering_permute!` returns where the library fails, for which a solver keeps the
+# natural order: `false`. A SparseArrays from before `false` meant that reads it as a
+# predicted fill of zero, and `nothing` as the failure. It is the one that still has a method
+# of `ordering_permute!` for an ordering that defines none, and it is given `nothing`. This
+# is decided once, when the package is compiled, against the SparseArrays that it loads.
+const ORDERING_FAILED =
+    hasmethod(ordering_permute!, Tuple{Vector{Int},SparseOrdering,Vector{Int},Vector{Int}}) ? nothing : false
+
 default_ordering(::Type{SymmetricOrdering}) = AMDOrdering()
 default_ordering(::Type{ColumnOrdering}) = COLAMDOrdering()
+
+# CHOLMOD, UMFPACK and SPQR order with their own AMD and COLAMD, so that as the keyword
+# `ordering` of their factorizations each of these objects is the symbol that names it for
+# the solvers of SparseArrays. Any other value is the solver's to take or to refuse.
+_ordering_symbol(::AMDOrdering) = :amd
+_ordering_symbol(::COLAMDOrdering) = :colamd
+_ordering_symbol(ordering) = ordering
 
 # the pattern of a block of `n` columns, zero-based, in place, and its number of entries
 function _zerobased!(colptr::Vector{Int}, rowval::Vector{Int}, n::Int)
@@ -73,6 +89,30 @@ function _zerobased!(colptr::Vector{Int}, rowval::Vector{Int}, n::Int)
     end
     return nz
 end
+
+# AMD and COLAMD are handed only a pattern that the ordering interface allows, whose `n`
+# columns each store rows in `1:m`, and no row twice: COLAMD crashes the process on a column
+# that stores a row twice. One pass over the entries with a mark for each row, in `mark`,
+# which has `m` entries or more, throws for any other pattern before anything is written to
+# it. The pass reads the pattern with bounds checks, so that what `_zerobased!` then shifts
+# without them is inside `rowval`.
+function check_ordering_pattern!(mark::Vector{Int}, name::String, colptr::Vector{Int},
+                                 rowval::Vector{Int}, m::Int, n::Int)
+    fill!(view(mark, 1:m), 0)
+    for j in 1:n
+        for k in colptr[j]:(colptr[j + 1] - 1)
+            i = rowval[k]
+            1 <= i <= m || throw_row_outside(name, j, i, m)
+            @inbounds mark[i] == j && throw_row_twice(name, j, i)
+            @inbounds mark[i] = j
+        end
+    end
+    return nothing
+end
+@noinline throw_row_outside(name::String, j::Int, i::Int, m::Int) = throw(ArgumentError(
+    lazy"`$name` cannot order a pattern of $m rows whose column $j stores row $i"))
+@noinline throw_row_twice(name::String, j::Int, i::Int) = throw(ArgumentError(
+    lazy"`$name` cannot order a pattern whose column $j stores row $i twice; the pattern of a matrix from `sparse(I, J, V)` stores each row of a column once"))
 
 # COLAMD orders an m×n pattern itself, without the padding to a square one of SparseArrays'
 # fallback, and an n×n one as the square form
@@ -88,16 +128,18 @@ function ordering_permute!(perm::Vector{Int}, ::COLAMDOrdering, colptr::Vector{I
 end
 
 # COLAMD overwrites the row indices, which it needs at the length it recommends, and
-# returns the zero-based column order in place of the pointers
+# returns the zero-based column order in place of the pointers. The length is asked for
+# first: it is more than the `m` marks of the check, and none for an `m` too large to order.
 function _colamd_permute!(perm::Vector{Int}, colptr::Vector{Int}, rowval::Vector{Int}, m::Int)
     init_suitesparse()
     n = length(perm)
-    nz = _zerobased!(colptr, rowval, n)
-    len = Int(_colamd_recommended(nz, m, n))
-    len == 0 && return nothing
+    len = Int(_colamd_recommended(colptr[n + 1] - 1, m, n))
+    len == 0 && return ORDERING_FAILED
+    check_ordering_pattern!(m <= n ? perm : Vector{Int}(undef, m), "COLAMDOrdering", colptr, rowval, m, n)
+    _zerobased!(colptr, rowval, n)
     resize!(rowval, len)
     stats = Vector{Int}(undef, COLAMD_STATS)
-    _colamd!(m, n, rowval, colptr, stats) == 1 || return nothing
+    _colamd!(m, n, rowval, colptr, stats) == 1 || return ORDERING_FAILED
     @inbounds for t in 1:n
         perm[t] = colptr[t] + 1
     end
@@ -108,9 +150,10 @@ end
 function ordering_permute!(perm::Vector{Int}, ::AMDOrdering, colptr::Vector{Int}, rowval::Vector{Int})
     init_suitesparse()
     n = length(perm)
+    check_ordering_pattern!(perm, "AMDOrdering", colptr, rowval, n, n)
     _zerobased!(colptr, rowval, n)
     info = Vector{Float64}(undef, AMD_INFO)
-    AMD_OK <= _amd!(n, colptr, rowval, perm, info) <= AMD_OK_BUT_JUMBLED || return nothing
+    AMD_OK <= _amd!(n, colptr, rowval, perm, info) <= AMD_OK_BUT_JUMBLED || return ORDERING_FAILED
     @inbounds for t in 1:n
         perm[t] += 1
     end

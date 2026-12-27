@@ -53,6 +53,46 @@ end
     end
 end
 
+@testset "a pattern that AMD and COLAMD cannot be handed" begin
+    # COLAMD crashes the process on a column that stores a row twice, so both orderings
+    # check the pattern before the library sees it, and leave it as it was. Every column of
+    # this one stores its own row and the next two.
+    n = 20
+    A = sparse([1:n; mod1.(2:(n + 1), n); mod1.(3:(n + 2), n)], [1:n; 1:n; 1:n], 1.0)
+    colptr, twice, outside = getcolptr(A), copy(rowvals(A)), copy(rowvals(A))
+    twice[2] = twice[1]
+    outside[3] = n + 1
+    for ord in (SuiteSparse.AMDOrdering(), SuiteSparse.COLAMDOrdering())
+        name = nameof(typeof(ord))
+        c, r = copy(colptr), copy(twice)
+        @test_throws "`$name` cannot order a pattern whose column 1 stores row 1 twice" ordering_permute!(zeros(Int, n), ord, c, r)
+        @test c == colptr && r == twice
+        @test_throws "`$name` cannot order a pattern of $n rows whose column 1 stores row $(n + 1)" ordering_permute!(zeros(Int, n), ord, copy(colptr), copy(outside))
+    end
+    # with the rows given, which here are more than the columns
+    perm = zeros(Int, n)
+    @test_throws "stores row 1 twice" ordering_permute!(perm, SuiteSparse.COLAMDOrdering(), copy(colptr), copy(twice), n + 5)
+    @test ordering_permute!(perm, SuiteSparse.COLAMDOrdering(), copy(colptr), copy(outside), n + 5) === missing && isperm(perm)
+    # a matrix that stores a row twice is refused by `sparselu` or by the ordering of its block
+    @test_throws ArgumentError sparselu(SparseMatrixCSC(n, n, copy(colptr), twice, ones(3n)); ordering = :colamd)
+end
+
+@testset "an ordering in which the library fails" begin
+    # COLAMD has no work space for more rows than it can count, and both libraries refuse
+    # column pointers that decrease. The methods report that with `false`, or with `nothing`
+    # to a SparseArrays from before `false` meant a failure, and a solver that is given the
+    # value keeps the natural order, whatever the ordering wrote
+    n = 20
+    A = sparse([1:n; mod1.(2:(n + 1), n); mod1.(3:(n + 2), n)], [1:n; 1:n; 1:n], [fill(4.0, n); fill(1.0, 2n)])
+    colptr, rowval = getcolptr(A), rowvals(A)
+    failed = ordering_permute!(zeros(Int, n), SuiteSparse.COLAMDOrdering(), copy(colptr), copy(rowval), typemax(Int) ÷ 2)
+    @test failed === false || failed === nothing
+    @test ordering_permute!(zeros(Int, n), SuiteSparse.COLAMDOrdering(), reverse(colptr), copy(rowval)) === failed
+    @test ordering_permute!(zeros(Int, n), SuiteSparse.AMDOrdering(), reverse(colptr), copy(rowval)) === failed
+    natural = sparselu(A; ordering = :natural).q
+    @test sparselu(A; ordering = ReversedThenResult(failed)).q == natural != sparselu(A; ordering = ReversedThenResult(missing)).q
+end
+
 @static if COMPREHENSIVE
 @testset "sparselu: the ordering `:auto` chooses" begin
     rng = MersenneTwister(1990)
