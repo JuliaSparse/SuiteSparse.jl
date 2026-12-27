@@ -48,6 +48,11 @@ and [`cholesky!`](@ref CHOLMOD.cholesky!).
     The interface for solvers is new in Julia 1.15 and may still change.
 """
 struct CHOLMODSolver <: SparseSolver end
+# the version of SparseArrays' interface for solvers that the solver is written for
+import ..SOLVER_INTERFACE, ..SPARSEARRAYS_STATES_INTERFACE
+@static if SPARSEARRAYS_STATES_INTERFACE
+    SparseArrays.sparse_solver_interface(::CHOLMODSolver) = SOLVER_INTERFACE
+end
 export
     Dense,
     Factor,

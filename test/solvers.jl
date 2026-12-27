@@ -458,6 +458,12 @@ isdefined(Main, :SolverInterfaceTests) ||
     for (eltype, indtype) in cases, (alg, f) in ((umfpack, lu), (cholmod, cholesky), (cholmod, ldlt), (spqr, qr))
         test_solver(alg, f; eltype, indtype, default = true)
     end
+    # each solver states the version of the interface that this package is written for, to
+    # a SparseArrays that asks for it
+    if isdefined(SparseArrays, :sparse_solver_interface)
+        @test all(alg -> SparseArrays.sparse_solver_interface(alg) === SuiteSparse.SOLVER_INTERFACE,
+                  (umfpack, cholmod, spqr))
+    end
 end
 
 end # module

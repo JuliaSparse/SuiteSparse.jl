@@ -437,6 +437,11 @@ as `"SuiteSparse.UMFPACK.UMFPACKSolver"`. Its keywords are those of
     The interface for solvers is new in Julia 1.15 and may still change.
 """
 struct UMFPACKSolver <: SparseSolver end
+# the version of SparseArrays' interface for solvers that the solver is written for
+import ..SOLVER_INTERFACE, ..SPARSEARRAYS_STATES_INTERFACE
+@static if SPARSEARRAYS_STATES_INTERFACE
+    SparseArrays.sparse_solver_interface(::UMFPACKSolver) = SOLVER_INTERFACE
+end
 
 """
     lu(A::AbstractSparseMatrixCSC; check = true, allowsingular = false, q = nothing, control = UMFPACK.get_umfpack_control(Tv, Ti)) -> F::UmfpackLU
