@@ -1203,6 +1203,10 @@ end
         G = ldlt(Z; perm=1:3, check=false)
         @test_throws ZeroPivotException(2) ldlt!(G, Z)
         @test_throws ZeroPivotException(2) G \ ones(T, 3)
+        # a failed factorization has no determinant: that of `A` is -1, not zero
+        @test_throws PosDefException(3) det(F)
+        @test_throws PosDefException(3) logabsdet(F')
+        @test_throws ZeroPivotException(2) logdet(G)
         # which is not its position in another order: here the fourth and the second pivot
         Z = SparseMatrixCSC{T,Ti2}(T[1 0 0 0; 0 2 1 0; 0 1 0.5 0; 0 0 0 3])
         @test_throws ZeroPivotException(2) ldlt(Z; perm=[4, 1, 3, 2])

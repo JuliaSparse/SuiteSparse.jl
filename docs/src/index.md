@@ -144,10 +144,14 @@ A failed factorization throws a `PosDefException` (`cholesky`), a `ZeroPivotExce
 (`ldlt`) or a `SingularException` (`lu`). The field `info` of the first two, which their
 messages do not show, is the row and column of `A` whose pivot failed: `F.p[k]` where the
 `k`-th pivot of the factorization failed. With `check = false` it returns anyway, and
-`issuccess(F)` tells whether it can be used. `lu` and `lu!` also take `allowsingular`, as
-dense `lu` does: with `allowsingular = true` a singular matrix is not a failure, and
-`issuccess(F; allowsingular = true)` is `true` for it. Its `det` is zero, and a solve with it
-throws a `SingularException`.
+`issuccess(F)` tells whether it can be used. A solve with a failed `cholesky` or `ldlt`
+factorization throws that exception, and so do `det`, `logdet` and `logabsdet` of it: these
+factorizations do not pivot, so that one fails for a matrix that is not singular too, such
+as `[0 1; 1 0]`, and what it computed before it failed is not the determinant. `lu` and
+`lu!` also take `allowsingular`, as dense `lu` does: with `allowsingular = true` a singular
+matrix is not a failure, and `issuccess(F; allowsingular = true)` is `true` for it. `lu`
+pivots, so the `det` of a failed factorization is zero, and a solve with it throws a
+`SingularException`.
 
 A keyword that a solver does not take throws an `ArgumentError` that names the ones it takes.
 

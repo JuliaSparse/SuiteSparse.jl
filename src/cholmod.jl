@@ -429,7 +429,8 @@ diagonal), can be materialized. `sparse(F)` reconstructs the factorized matrix.
 [`issuccess`](@ref), `nnz`, `copy`, [`CHOLMOD.rcond`](@ref SuiteSparse.CHOLMOD.rcond),
 refactorization with [`cholesky!`](@ref CHOLMOD.cholesky!) and `ldlt!`, and
 the low-rank modifications `lowrankupdate`, `lowrankdowndate` and their in-place forms
-(see [`SparseArrays.sparse_lowrankupdate!`](@ref)). `copy(F)` and `deepcopy(F)` return an independent factorization:
+(see [`SparseArrays.sparse_lowrankupdate!`](@ref)). A solve and a determinant with an `F`
+that failed, which `check = false` returns, throw the exception of the failure. `copy(F)` and `deepcopy(F)` return an independent factorization:
 nothing done to one affects the other.
 
 CHOLMOD owns the memory, which is released by a finalizer. The pointer is null after
@@ -2579,6 +2580,10 @@ end
 
 function sparse_logabsdet(F::Factor{Tv}) where Tv<:VTypes
     f = unsafe_load(pointer(F))
+    # A factorization that failed lacks the pivots from the failed one on, and, as it does
+    # not pivot, fails for matrices that are not singular too: it has no determinant, and
+    # throws what a solve with it throws
+    issuccess(F) || throw(factorization_exception(F))
     res = zero(real(Tv))
     sgn = one(real(Tv))
     if f.is_ll != 0
